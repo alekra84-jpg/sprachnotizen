@@ -47,3 +47,18 @@ Zum Schluss: `python serial_log.py -p COM5 --send status --send notes -t 3 -o lo
 - Kein Stromsparmodus: Das Display wird nur dunkel geschaltet, der Chip läuft weiter (Phase 7).
 - Abgleich, Kopplung und Texte vom Handy folgen ab Phase 3.
 - Die Liste zeigt höchstens die 80 neuesten Notizen eines Profils.
+
+## Ergebnisse (29.11.2026)
+
+| # | Test | Ergebnis |
+|---|---|---|
+| 3 | Aufnahme | ✓ Start nach 6 ms, Notiz „wartet auf Abgleich“ |
+| 5 | Profilwechsel | ✓ |
+| 6 | Neustart | ✓ aktives Profil und Notizen bleiben erhalten |
+| 7 | Verschieben ins andere Profil | ✓ |
+| 8 | Liste zeigt „Beide“ | ✓ |
+| 9 | Display aus nach 20 s | ✓ |
+| 10 | PWR doppelt / Abgleichen | ✓ Hinweis (Platzhalter bis Phase 3/6) |
+| 11 | Uhr beim Anheben/Drehen | ✓ 4 von 4 (84–99°), Drehungen bis 18° ignoriert |
+| – | Ruhezustand | ✗ in 2.0: WoM löste sich alle 0,57 s selbst aus → behoben in 2b, Nachtest offen |
+| 12 | Taschentest beim Gehen | offen |
