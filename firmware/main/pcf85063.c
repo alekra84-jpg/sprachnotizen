@@ -7,7 +7,9 @@
 static const char *TAG = "pcf85063";
 
 #define REG_CTRL1   0x00
-#define REG_CTRL2   0x01  /* bit7 MSF, bit5 MI, bit4 HMI */
+#define REG_CTRL2   0x01  /* bit7 AIE, bit6 AF, bit5 MI, bit4 HMI, bit3 TF (Minuten-/Timer-Flag), bit2:0 COF */
+#define CTRL2_HMI   (1u << 4)
+#define CTRL2_TF    (1u << 3)
 #define REG_SECONDS 0x04  /* bit7 OS = Oszillator war gestoppt */
 
 static i2c_master_dev_handle_t s_dev;
@@ -77,15 +79,15 @@ esp_err_t pcf85063_set_utc(time_t t)
 
 esp_err_t pcf85063_enable_half_minute_irq(bool enable)
 {
-    return i2c_dev_update_bits(s_dev, REG_CTRL2, (1u << 4) | (1u << 7), enable ? (1u << 4) : 0);
+    return i2c_dev_update_bits(s_dev, REG_CTRL2, CTRL2_HMI | CTRL2_TF, enable ? CTRL2_HMI : 0);
 }
 
 bool pcf85063_clear_irq(void)
 {
     uint8_t c2;
     if (i2c_dev_read_u8(s_dev, REG_CTRL2, &c2) != ESP_OK) return false;
-    if (!(c2 & 0x80)) return false;
-    i2c_dev_write_u8(s_dev, REG_CTRL2, c2 & ~0x80);
+    if (!(c2 & CTRL2_TF)) return false;
+    i2c_dev_write_u8(s_dev, REG_CTRL2, c2 & ~CTRL2_TF); /* TF löschen -> INT geht wieder high */
     return true;
 }
 
@@ -99,4 +101,11 @@ esp_err_t pcf85063_sync_system_time(void)
     settimeofday(&tv, NULL);
     if (!valid) ESP_LOGW(TAG, "RTC-Zeit ungültig (Oszillator war gestoppt) – wird beim Abgleich gestellt");
     return ESP_OK;
+}
+
+void pcf85063_dump(void)
+{
+    uint8_t r[2] = {0};
+    i2c_dev_read(s_dev, REG_CTRL1, r, 2);
+    ESP_LOGI(TAG, "T1: RTC CTRL1=0x%02x CTRL2=0x%02x (HMI=%d TF=%d)", r[0], r[1], !!(r[1] & CTRL2_HMI), !!(r[1] & CTRL2_TF));
 }

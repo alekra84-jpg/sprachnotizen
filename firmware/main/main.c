@@ -15,6 +15,7 @@
 #include <sys/time.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/queue.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
@@ -29,6 +30,7 @@
 #include "pcf85063.h"
 #include "qmi8658.h"
 #include "audio.h"
+#include "i2c_dev.h"
 
 static const char *TAG = "phase1";
 
@@ -55,16 +57,36 @@ static struct {
 
 static const gpio_num_t s_probe_pins[PROBE_PIN_COUNT] = PROBE_PINS;
 static volatile uint32_t s_probe_edges[PROBE_PIN_COUNT];
+typedef struct { uint8_t idx; int64_t t_us; } edge_evt_t;
+static QueueHandle_t s_edge_q;
 
 /* ---------- Pin-Sonde ---------- */
 
 static void IRAM_ATTR probe_isr(void *arg)
 {
-    s_probe_edges[(int)arg]++;
+    int idx = (int)arg;
+    s_probe_edges[idx]++;
+    edge_evt_t ev = { .idx = (uint8_t)idx, .t_us = esp_timer_get_time() };
+    BaseType_t hp = pdFALSE;
+    xQueueSendFromISR(s_edge_q, &ev, &hp);
+    if (hp) portYIELD_FROM_ISR();
+}
+
+static void edge_log_task(void *arg)
+{
+    edge_evt_t ev;
+    for (;;) {
+        if (xQueueReceive(s_edge_q, &ev, portMAX_DELAY)) {
+            ESP_LOGI(TAG, "T1: FLANKE GPIO%d (t=%lld ms, jetzt Pegel %d)", s_probe_pins[ev.idx],
+                     ev.t_us / 1000, gpio_get_level(s_probe_pins[ev.idx]));
+        }
+    }
 }
 
 static void probe_init(void)
 {
+    s_edge_q = xQueueCreate(64, sizeof(edge_evt_t));
+    xTaskCreate(edge_log_task, "edgelog", 3072, NULL, 4, NULL);
     esp_err_t err = gpio_install_isr_service(0);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) ESP_LOGE(TAG, "ISR-Service: %s", esp_err_to_name(err));
     for (int i = 0; i < PROBE_PIN_COUNT; i++) {
@@ -77,6 +99,18 @@ static void probe_init(void)
         gpio_config(&c);
         gpio_isr_handler_add(s_probe_pins[i], probe_isr, (void *)i);
     }
+}
+
+/* ---------- I2C-Scan ---------- */
+
+static void i2c_scan(void)
+{
+    char buf[128]; int n = 0;
+    for (int a = 0x08; a < 0x78; a++) {
+        if (i2c_dev_probe(a)) n += snprintf(buf + n, sizeof(buf) - n, "0x%02x ", a);
+    }
+    buf[n] = 0;
+    ESP_LOGI(TAG, "T1: I2C-SCAN %s(erwartet: 0x18 ES8311, 0x34 AXP2101, 0x40 ES7210, 0x51 RTC, 0x5a Touch, 0x6b IMU)", buf);
 }
 
 /* ---------- UI ---------- */
@@ -131,6 +165,15 @@ static void on_touch(lv_event_t *e)
     }
     lv_obj_set_pos(dot_touch, p.x - 10, p.y - 10);
     lv_obj_set_hidden(dot_touch, false);
+}
+
+static void on_indev_event(lv_event_t *e)
+{
+    lv_indev_t *in = lv_event_get_indev(e) ? lv_event_get_indev(e) : bsp_display_get_input_dev();
+    lv_point_t p = {0};
+    if (in) lv_indev_get_point(in, &p);
+    ESP_LOGI(TAG, "T1: TOUCH-ROH %s x=%d y=%d",
+             lv_event_get_code(e) == LV_EVENT_PRESSED ? "gedrueckt" : "losgelassen", (int)p.x, (int)p.y);
 }
 
 static lv_obj_t *make_btn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, lv_obj_t **lbl_out)
@@ -351,6 +394,18 @@ static void console_task(void *arg)
                 pcf85063_set_utc((time_t)t);
                 pcf85063_sync_system_time();
                 ESP_LOGI(TAG, "T1: Zeit gesetzt auf %lld", t);
+            } else if (strncmp(line, "imu", 3) == 0 && line[3] >= '0' && line[3] <= '2') {
+                imu_mode_t m = (imu_mode_t)(line[3] - '0');
+                if (bsp_display_lock(500)) { set_imu_mode(m); bsp_display_unlock(); }
+            } else if (strncmp(line, "beep", 4) == 0) {
+                audio_beep(1000, 150);
+            } else if (strncmp(line, "play", 4) == 0) {
+                if (S.last_rec[0]) audio_play_wav(S.last_rec);
+                ESP_LOGI(TAG, "T1: Abspielen %s", S.last_rec[0] ? S.last_rec : "(keine Aufnahme)");
+            } else if (strncmp(line, "scan", 4) == 0) {
+                i2c_scan();
+            } else if (strncmp(line, "rtc", 3) == 0) {
+                pcf85063_dump();
             } else if (strncmp(line, "status", 6) == 0) {
                 ESP_LOGI(TAG, "T1: STATUS boot=%lu pwr=%lu key3=%lu touch=%lu wom=%lu rtcint=%lu",
                     (unsigned long)S.cnt_boot, (unsigned long)S.cnt_pwr, (unsigned long)S.cnt_key3,
@@ -372,6 +427,7 @@ void app_main(void)
 
     ESP_ERROR_CHECK(bsp_i2c_init());
 
+    i2c_scan();
     S.ok_pmu = axp2101_init() == ESP_OK;        /* schaltet u. a. die Mikrofon-Schiene ein */
     S.ok_rtc = pcf85063_init() == ESP_OK && pcf85063_sync_system_time() == ESP_OK;
     if (S.ok_rtc) pcf85063_enable_half_minute_irq(true);
@@ -389,9 +445,17 @@ void app_main(void)
 
     probe_init();
 
+    lv_indev_t *indev = bsp_display_get_input_dev();
+    ESP_LOGI(TAG, "T1: Touch-Eingabegeraet %s", indev ? "angemeldet" : "FEHLT");
+
     bsp_display_lock(0);
     ui_create();
+    if (indev) {
+        lv_indev_add_event_cb(indev, on_indev_event, LV_EVENT_PRESSED, NULL);
+        lv_indev_add_event_cb(indev, on_indev_event, LV_EVENT_RELEASED, NULL);
+    }
     bsp_display_unlock();
+    i2c_scan(); /* nach Display-Start: jetzt muss auch der Touch-Chip antworten */
 
     xTaskCreatePinnedToCore(key_task, "keys", 4096, NULL, 12, NULL, 0);
     xTaskCreate(console_task, "console", 3072, NULL, 3, NULL);
