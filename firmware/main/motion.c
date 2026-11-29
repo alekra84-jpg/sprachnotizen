@@ -14,12 +14,16 @@ static const char *TAG = "motion";
 #define SAMPLE_MS        8
 #define SETTLE_MAX_MS    1500
 #define COOLDOWN_MS      300
+#define ARM_SETTLE_MS    1200    /* nach dem Scharfschalten: Ausblendzeit des Sensors abwarten */
+#define FALSE_ANGLE_DEG  3.0f    /* ruhig und kaum gedreht = Fehlauslösung */
+#define FALSE_BACKOFF_MS 5000    /* nach 3 Fehlauslösungen in Folge länger warten */
 
 static TaskHandle_t s_task;
 static volatile motion_sens_t s_sens = MOTION_SENS_MID;
 static volatile bool s_enabled = true;
 static volatile bool s_reconfig;
 static vec3_t s_ref;
+static uint32_t s_false_streak, s_false_total, s_spurious;
 static bool s_has_ref;
 
 static void IRAM_ATTR wom_isr(void *arg)
@@ -33,7 +37,11 @@ static void arm_wom(void)
 {
     esp_err_t err = qmi8658_config_wom(motion_wom_threshold_mg(s_sens), 1);
     if (err != ESP_OK) ESP_LOGE(TAG, "WoM-Konfiguration fehlgeschlagen: %s", esp_err_to_name(err));
-    qmi8658_wom_triggered(); /* Flag löschen */
+    /* Beim Scharfschalten wechselt der INT-Pegel und die ersten Messwerte lösen aus:
+     * abwarten, dann Flag und angefallene Ereignisse verwerfen. */
+    vTaskDelay(pdMS_TO_TICKS(ARM_SETTLE_MS));
+    qmi8658_wom_triggered();
+    ulTaskNotifyTake(pdTRUE, 0);
 }
 
 /* Misst Fenster, bis das Gerät ruhig ist. true = ruhig, Ergebnis in *out */
@@ -68,20 +76,28 @@ static void motion_task(void *arg)
             arm_wom();
             continue;
         }
-        qmi8658_wom_triggered(); /* Flag lesen = löschen */
-        if (!s_enabled) { arm_wom(); continue; }
+        if (!qmi8658_wom_triggered()) {
+            /* Pegelwechsel ohne gesetztes WoM-Flag: kein echtes Ereignis */
+            s_spurious++;
+            continue;
+        }
 
         bool still = measure_until_still(&w);
         float angle = 0;
         bool lift = still && motion_is_lift(s_ref, s_has_ref, &w, s_sens, &angle);
-        ESP_LOGI(TAG, "T2: BEWEGUNG ruhig=%d winkel=%.0f std=%.3f -> %s",
-                 still, angle, w.stddev, lift ? "UHR" : "nichts");
+        ESP_LOGI(TAG, "T2: BEWEGUNG ruhig=%d winkel=%.0f std=%.3f -> %s (Fehlausl. bisher %lu, Pegel ohne Flag %lu)",
+                 still, angle, w.stddev, lift ? "UHR" : "nichts",
+                 (unsigned long)s_false_total, (unsigned long)s_spurious);
         if (still) { s_ref = w.mean; s_has_ref = true; }
-        if (lift) app_post(EV_LIFT, 0);
+        /* Bei eingeschaltetem Display nur die Ruhelage mitführen, keine Uhr */
+        if (lift && s_enabled) app_post(EV_LIFT, 0);
 
-        vTaskDelay(pdMS_TO_TICKS(COOLDOWN_MS));
+        /* Fehlauslösungen zählen (Stromverbrauch, Phase 7) und bei Häufung länger pausieren */
+        bool false_alarm = still && angle < FALSE_ANGLE_DEG;
+        s_false_streak = false_alarm ? s_false_streak + 1 : 0;
+        if (false_alarm) s_false_total++;
+        vTaskDelay(pdMS_TO_TICKS(s_false_streak >= 3 ? FALSE_BACKOFF_MS : COOLDOWN_MS));
         arm_wom();
-        ulTaskNotifyTake(pdTRUE, 0); /* Ereignisse während der Messung verwerfen */
     }
 }
 
