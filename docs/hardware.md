@@ -42,8 +42,7 @@ AXP2101 0x34 · PCF85063 0x51 · QMI8658 0x6B (oder 0x6A) · ES8311 0x18 · ES72
    - Doppelklick (BLE-Abgleich) wird aus zwei „kurz“-Ereignissen innerhalb ~400 ms erkannt.
    - Hält man PWR **6 s**, schaltet der AXP2101 hart ab (lässt sich nicht abschalten). Das ist zugleich
      der Notaus, falls die Firmware hängt.
-   - Ob PWR den ESP32-S3 aus dem Schlaf wecken kann, hängt daran, ob die IRQ-Leitung der PMU an einem GPIO
-     liegt. Das klärt die Pin-Sonde in Phase 1.
+   - Die IRQ-Leitung der PMU liegt an GPIO16 (Phase 1 bestätigt), PWR kann den ESP32-S3 also wecken.
 3. **Mikrofon-Versorgung:** ES7210 und Mics hängen an der PMU-Schiene **ALDO1**. Die Firmware schaltet sie ein
    und ändert dabei nur dieses Bit.
 
@@ -56,6 +55,8 @@ AXP2101 0x34 · PCF85063 0x51 · QMI8658 0x6B (oder 0x6A) · ES8311 0x18 · ES72
 - **RTC INT = GPIO13** (Halbminuten-Interrupt exakt alle 30 s; Flag ist CTRL2 Bit 3 TF)
 - **IMU INT1 = GPIO17, INT2 = GPIO21** (Wake-on-Motion)
 - WoM mit 150 mg Schwelle löst beim Bewegen etwa alle 90 ms aus → Empfindlichkeit in Phase 2 abstimmen
+- **PMU-IRQ = GPIO16**: genau eine fallende Flanke pro PWR-Druck, ca. 170 ms nach dem Druck (mit „kurz“);
+  Key3 löst dort nichts aus. GPIO16 ist ein RTC-GPIO und taugt damit als Weckquelle (ext1) im Tiefschlaf.
 - Alle I2C-Chips antworten: 0x18, 0x34, 0x40, 0x51, 0x5a, 0x6b
 
 ### BSP-Fehler: `bsp_display_lock()`
@@ -69,7 +70,6 @@ LVGL-Task (Anzeige friert ein, Touch wird nicht mehr gelesen). Unsere Firmware n
 
 | Frage | Widersprüchliche Angaben | Test |
 |---|---|---|
-| PMU IRQ | nirgends angegeben | PWR drücken, schauen, welcher GPIO zählt |
 
 Kandidaten in der Pin-Sonde: GPIO 13, 16, 17, 21, 47, 48 (Eingang mit Pull-up, fallende Flanken).
 

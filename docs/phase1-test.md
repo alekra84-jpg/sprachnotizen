@@ -49,3 +49,20 @@ Zum Schluss `python tools/serial_log.py --send status -t 3` aufrufen. Das gibt a
   Dann wird PWR im Schlaf nur indirekt bemerkt (z. B. über die Bewegungserkennung), oder wir pollen mit
   niedriger Rate. Das ist dann eine Abwägung zwischen Strom und Reaktionszeit.
 - Mic-Pegel beider Kanäle → ob sich der Einsatz beider Mics lohnt (ESP-SR AFE in Phase 2).
+
+## Ergebnisse (29.11.2026, Firmware 1c)
+
+| # | Was | Ergebnis |
+|---|---|---|
+| 1 | Start, alle Chips am I2C-Bus | ✓ 0x18, 0x34, 0x40, 0x51, 0x5a, 0x6b |
+| 2–4 | Tasten | ✓ links = BOOT, Mitte = PWR, rechts = Key3 |
+| 5 | Touch | ✓ (ab 1c; vorher BSP-Fehler bei der LVGL-Sperre) |
+| 6 | Key3 < 0,4 s | ✓ verworfen |
+| 7 | Aufnahme 6,3 s | ✓ 6,4 s Datei, Start nach 2 ms |
+| 8 | Abspielen | offen |
+| 9 | Dateiname auf SD | ✓ `/rec/20261129_112548.wav` |
+| 11 | Uhrzeit | ✓ |
+| 14 | IMU INT1 | ✓ GPIO17 |
+| 15 | IMU INT2 | ✓ GPIO21 |
+| 16 | RTC INT | ✓ GPIO13, alle 30 s |
+| 17 | PMU-IRQ | ✓ GPIO16 |

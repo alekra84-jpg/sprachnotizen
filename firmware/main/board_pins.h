@@ -42,7 +42,7 @@
 #define PIN_RTC_INT        GPIO_NUM_13  /* PCF85063 INT, Open-Drain, low aktiv */
 #define PIN_IMU_INT1       GPIO_NUM_17  /* QMI8658 INT1 */
 #define PIN_IMU_INT2       GPIO_NUM_21  /* QMI8658 INT2 */
-/* PMU-IRQ (AXP2101): noch offen, Kandidat GPIO16 */
+#define PIN_PMU_IRQ        GPIO_NUM_16  /* AXP2101 IRQ, low aktiv; 1 Flanke pro PWR-Druck (~170 ms nach Druck) */
 
 /* Pin-Sonde für die Phase-1-Testfirmware */
 #define PROBE_PINS         { GPIO_NUM_13, GPIO_NUM_16, GPIO_NUM_17, GPIO_NUM_21, GPIO_NUM_47, GPIO_NUM_48 }
