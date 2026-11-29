@@ -15,6 +15,7 @@
 #include "audio.h"
 #include "axp2101.h"
 #include "motion.h"
+#include "pairs.h"
 
 static const char *TAG = "app";
 
@@ -39,6 +40,12 @@ static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 void app_post(app_ev_type_t type, int32_t arg)
 {
     app_event_t ev = { .type = type, .arg = arg };
+    if (s_q) xQueueSend(s_q, &ev, 0);
+}
+
+void app_post2(app_ev_type_t type, int32_t arg, int32_t arg2)
+{
+    app_event_t ev = { .type = type, .arg = arg, .arg2 = arg2 };
     if (s_q) xQueueSend(s_q, &ev, 0);
 }
 
@@ -91,8 +98,8 @@ static void beep(uint16_t f, uint16_t ms)
 static void start_sync(void)
 {
     beep(1400, 60);
-    ui_toast("Abgleich folgt: USB in Phase 3, Bluetooth in Phase 6", 3000);
-    ESP_LOGI(TAG, "T2: ABGLEICH angefordert (noch nicht umgesetzt)");
+    ui_toast("Zum Abgleichen per USB-C mit dem Handy verbinden (Bluetooth folgt in Phase 6)", 3500);
+    ESP_LOGI(TAG, "T3: ABGLEICH angefordert (Bluetooth folgt in Phase 6)");
 }
 
 /* ---------- Ereignisse ---------- */
@@ -108,6 +115,7 @@ static void on_menu_item(menu_item_t item)
     case MENU_SENS:       st->motion_sens = (motion_sens_t)((st->motion_sens + 1) % 3);
                           motion_set_sensitivity(st->motion_sens); break;
     case MENU_AUTOSYNC:   st->auto_sync = !st->auto_sync; break;
+    case MENU_PAIRS:      ui_show_pairs(); return;
     default: return;
     }
     settings_save();
@@ -211,6 +219,78 @@ static void handle(const app_event_t *ev)
 
     case EV_UI_SYNC:
         start_sync();
+        break;
+
+    case EV_PAIR_REQUEST: {
+        sync_pair_t cand;
+        uint32_t code;
+        if (pairs_pending(&cand, &code)) {
+            ui_show_pair_request(cand.name, cand.type == SYNC_TYPE_PRIVATE, code);
+            set_disp(DISP_ON);
+            beep(1000, 120);
+        } else if (ui_current() == UI_PAIR) {
+            ui_show_list();
+        }
+        break;
+    }
+
+    case EV_UI_PAIR_DECIDE: {
+        sync_pair_t cand;
+        uint32_t code;
+        bool had = pairs_pending(&cand, &code);
+        esp_err_t err = pairs_decide(ev->arg != 0);
+        ui_show_list();
+        if (had) {
+            char b[80];
+            if (ev->arg && err == ESP_OK) snprintf(b, sizeof(b), "Gekoppelt: %s", cand.name);
+            else snprintf(b, sizeof(b), ev->arg ? "Kopplung fehlgeschlagen" : "Kopplung abgelehnt");
+            ui_toast(b, 3000);
+        }
+        break;
+    }
+
+    case EV_UI_UNPAIR:
+        pairs_remove(ev->arg);
+        ui_show_pairs();
+        ui_toast("Handy entkoppelt", 2000);
+        break;
+
+    case EV_SYNC_STATE:
+        if (ev->arg == SYNC_UI_CONNECTED) {
+            if (s_disp != DISP_REC) wake_to_list();
+            ui_sync_banner("Abgleich â¦");
+        } else if (ev->arg == SYNC_UI_DISCONNECTED) {
+            ui_sync_banner(NULL);
+        } else if (ev->arg == SYNC_UI_AUTH_FAILED) {
+            if (s_disp != DISP_REC) wake_to_list();
+            ui_toast("Unbekanntes Handy abgewiesen", 3000);
+        }
+        break;
+
+    case EV_SYNC_PROGRESS: {
+        char b[48];
+        snprintf(b, sizeof(b), "Abgleich â¦ %d/%d", (int)ev->arg, (int)ev->arg2);
+        ui_sync_banner(b);
+        lv_display_trigger_activity(NULL);
+        break;
+    }
+
+    case EV_SYNC_DONE: {
+        ui_sync_banner(NULL);
+        char b[64];
+        if (ev->arg > 0) snprintf(b, sizeof(b), "â %d Aufnahme%s Ã¼" "bertragen", (int)ev->arg, ev->arg == 1 ? "" : "n");
+        else snprintf(b, sizeof(b), "â Abgleich fertig, nichts Neues");
+        if (s_disp != DISP_REC) {
+            if (ui_current() == UI_LIST) ui_show_list();
+            ui_toast(b, 3500);
+            lv_display_trigger_activity(NULL);
+        }
+        break;
+    }
+
+    case EV_NOTES_CHANGED:
+        if (ui_current() == UI_LIST) ui_show_list();
+        else ui_statusbar_update();
         break;
 
     case EV_UI_MOVE_NOTE: {

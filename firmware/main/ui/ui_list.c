@@ -27,7 +27,10 @@ static void pending_text(const note_t *n, char *buf, size_t len)
 {
     char d[16];
     daygroup_duration(n->duration_ms, d, sizeof(d));
-    snprintf(buf, len, "\xE2\x8F\xB3 wartet auf Abgleich (%s)", d);
+    if (n->status == NOTE_TRANSFERRED)
+        snprintf(buf, len, "\xE2\x9C\x93 \xC3\xBC" "bertragen, Text folgt (%s)", d);
+    else
+        snprintf(buf, len, "\xE2\x8F\xB3 wartet auf Abgleich (%s)", d);
 }
 
 static void add_card(lv_obj_t *parent, note_t *n, bool show_profile)
@@ -66,9 +69,9 @@ static void add_card(lv_obj_t *parent, note_t *n, bool show_profile)
     /* Zeile 2: Textvorschau (2 Zeilen) oder Wartehinweis */
     char buf[64];
     lv_obj_t *txt;
-    if (n->status == NOTE_PENDING || !n->text) {
+    if (n->status != NOTE_DONE || !n->text) {
         pending_text(n, buf, sizeof(buf));
-        txt = ui_label(card, &font_ui_28, COL_TEXT_DIM, n->status == NOTE_PENDING ? buf : "(kein Text)");
+        txt = ui_label(card, &font_ui_28, COL_TEXT_DIM, n->status != NOTE_DONE ? buf : "(kein Text)");
     } else {
         txt = ui_label(card, &font_ui_34, COL_TEXT, n->text);
         lv_obj_set_height(txt, 2 * font_ui_34.line_height);
@@ -199,7 +202,12 @@ void ui_detail_build(const char *note_id)
     }
 
     lv_obj_t *body;
-    if (n->status == NOTE_PENDING || !n->text) {
+    if (n->status == NOTE_TRANSFERRED && !n->text) {
+        char d[16];
+        daygroup_duration(n->duration_ms, d, sizeof(d));
+        snprintf(buf, sizeof(buf), "\xE2\x9C\x93 Aufnahme (%s min) ist auf dem Handy.\n\nDer Text erscheint, sobald das Handy ihn zur\xC3\xBC" "ckschickt.", d);
+        body = ui_label(s_detail_box, &font_ui_34, COL_TEXT_DIM, buf);
+    } else if (n->status == NOTE_PENDING || !n->text) {
         char d[16];
         daygroup_duration(n->duration_ms, d, sizeof(d));
         snprintf(buf, sizeof(buf), "\xE2\x8F\xB3 Wartet auf Abgleich.\nAufnahme %s min.\n\nDer Text erscheint nach dem Abgleich mit dem Handy.", d);

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sprachnotizen-Rekorder: Espressif-VID 0x303A, TinyUSB-PID 0x4021 (CDC + Vendor) -->
+<resources>
+    <usb-device vendor-id="12346" product-id="16417" />
+</resources>

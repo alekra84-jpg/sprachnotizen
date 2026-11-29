@@ -26,9 +26,11 @@ ESPRESSIF_VID = 0x303A
 
 def find_port():
     ports = list(serial.tools.list_ports.comports())
-    for p in ports:
-        if p.vid == ESPRESSIF_VID:
-            return p.device
+    # Ab Phase 3: TinyUSB-Firmware (PID 0x4021) bevorzugen, sonst USB-Serial-JTAG
+    for pid in (0x4021, None):
+        for p in ports:
+            if p.vid == ESPRESSIF_VID and (pid is None or p.pid == pid):
+                return p.device
     for p in ports:
         d = p.device.lower()
         if "usbmodem" in d or "ttyacm" in d:
@@ -51,10 +53,13 @@ def main():
     print(f"[serial_log] {port}, {a.timeout:.0f} s", file=sys.stderr)
     out = open(a.out, "a", encoding="utf-8") if a.out else None
 
+    info = next((p for p in serial.tools.list_ports.comports() if p.device == port), None)
+    tinyusb = bool(info and info.vid == ESPRESSIF_VID and info.pid == 0x4021)
     s = serial.Serial()
     s.port, s.baudrate, s.timeout = port, 115200, 0.2
-    # DTR/RTS nicht anfassen, sonst setzt USB-Serial-JTAG den Chip zurück
-    s.dtr = False
+    # USB-Serial-JTAG (bis Phase 2): DTR/RTS aus lassen, sonst Reset.
+    # TinyUSB (ab Phase 3): DTR an, sonst puffert der Rekorder die Ausgabe nur. RTS bleibt aus.
+    s.dtr = tinyusb
     s.rts = False
     s.open()
     with s:

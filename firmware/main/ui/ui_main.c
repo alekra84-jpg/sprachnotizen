@@ -207,8 +207,8 @@ void ui_toast(const char *text, uint32_t ms)
 void ui_load(lv_obj_t *scr, ui_screen_t which)
 {
     s_current = which;
-    ui_set_statusbar_visible(which == UI_LIST || which == UI_DETAIL || which == UI_MENU);
-    if (which == UI_REC || which == UI_CLOCK || which == UI_PICKER) toast_hide(NULL);
+    ui_set_statusbar_visible(which == UI_LIST || which == UI_DETAIL || which == UI_MENU || which == UI_PAIRS);
+    if (which == UI_REC || which == UI_CLOCK || which == UI_PICKER || which == UI_PAIR) toast_hide(NULL);
     if (lv_screen_active() != scr) lv_screen_load(scr);
 }
 

@@ -7,6 +7,7 @@
 #include "settings.h"
 #include "notes_store.h"
 #include "core/daygroup.h"
+#include "pairs.h"
 
 /* ---------- Aufnahme ---------- */
 
@@ -230,6 +231,8 @@ void ui_menu_build(void)
     static const char *SENS[] = { "niedrig", "mittel", "hoch" };
     menu_row("Bewegungs-Empfindlichkeit", SENS[st->motion_sens], MENU_SENS);
     menu_row("Bei Aufnahme automatisch abgleichen", st->auto_sync ? "an" : "aus", MENU_AUTOSYNC);
+    snprintf(b, sizeof(b), "%d von 2", pairs_count());
+    menu_row("Gekoppelte Handys", b, MENU_PAIRS);
 
     snprintf(b, sizeof(b), "Firmware %s", APP_VERSION);
     lv_obj_t *info = ui_label(s_menu_box, &font_ui_28, COL_TEXT_FAINT, b);

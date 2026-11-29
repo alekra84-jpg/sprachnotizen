@@ -14,6 +14,7 @@
 #include "settings.h"
 #include "notes_store.h"
 #include "axp2101.h"
+#include "pairs.h"
 
 /* ---------- Platzhalter für Firmware-Module ---------- */
 
@@ -37,6 +38,12 @@ size_t notes_unread_count(int p) { (void)p; return 0; }
 esp_err_t axp2101_get_status(axp2101_status_t *st) { *st = (axp2101_status_t){ .battery_present = true, .percent = 87, .voltage_mv = 3990 }; return ESP_OK; }
 
 void app_post(app_ev_type_t t, int32_t a) { (void)t; (void)a; }
+void app_post2(app_ev_type_t t, int32_t a, int32_t b) { (void)t; (void)a; (void)b; }
+
+static sync_pair_t PAIRS[2] = { { "dev-1", {0}, SYNC_TYPE_WORK, "Pixel 9 (Arbeit)" }, { "dev-2", {0}, SYNC_TYPE_PRIVATE, "Galaxy S26" } };
+static int NPAIRS = 2;
+int pairs_count(void) { return NPAIRS; }
+bool pairs_at(int i, sync_pair_t *o) { if (i < 0 || i >= NPAIRS) return false; *o = PAIRS[i]; return true; }
 void app_post_id(app_ev_type_t t, const char *id) { (void)t; (void)id; }
 
 static void add(time_t created, int profile, note_status_t st, note_category_t cat, bool read, uint32_t ms, const char *text)
@@ -122,6 +129,13 @@ int main(void)
     S.active_profile = 2; ui_apply_theme(); ui_show_list(); ui_toast("Gespeichert \xE2\x80\x93 wartet auf Abgleich", 3000);
     run(50); shot("10_liste_privat_toast");
     ui_show_rec(); ui_rec_update(65000); shot("11_aufnahme_privat");
-    NC = 0; S.active_profile = 1; ui_apply_theme(); ui_show_list(); shot("12_liste_leer");
+    S.active_profile = 1; ui_apply_theme();
+    N[0].status = NOTE_TRANSFERRED; ui_show_list(); ui_sync_banner("Abgleich \xE2\x80\xA6 1/2"); shot("13_abgleich_banner");
+    ui_sync_banner(NULL);
+    ui_show_pair_request("Pixel 9 Pro", false, 516942); shot("14_kopplung");
+    ui_show_pair_request("Galaxy S26", true, 7051);     shot("15_kopplung_privat");
+    ui_show_menu(); lv_obj_scroll_to_y(lv_obj_get_child(lv_screen_active(), 0), 400, LV_ANIM_OFF); shot("16_menue_unten");
+    ui_show_pairs(); shot("17_handys");
+    NC = 0; ui_show_list(); shot("12_liste_leer");
     return 0;
 }

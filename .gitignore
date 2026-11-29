@@ -19,3 +19,4 @@ firmware/test_host/test_core
 firmware/test_host/sim/sim
 firmware/test_host/sim/build/
 firmware/test_host/sim/out/
+firmware/test_host/test_sync

@@ -1,0 +1,165 @@
+#include "usb_link.h"
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "esp_heap_caps.h"
+#include "soc/rtc_cntl_reg.h"
+#include "tinyusb.h"
+#include "tinyusb_default_config.h"
+#include "tinyusb_cdc_acm.h"
+#include "tinyusb_console.h"
+#include "tusb.h"
+#include "core/sync_proto.h"
+#include "core/sync_session.h"
+#include "sync_device.h"
+#include "app.h"
+
+static const char *TAG = "usb";
+
+#define IDLE_RESET_US   (60LL * 1000 * 1000)   /* ohne Verkehr: Sitzung zurücksetzen */
+#define RX_CHUNK        512
+
+static sync_ops_t s_ops;
+static sync_session_t s_sess;
+static sp_parser_t s_parser;
+static uint8_t *s_rx_buf, *s_tx_buf;
+static volatile bool s_connected;
+
+bool usb_link_connected(void) { return s_connected && s_sess.authed; }
+
+/* ---------- Neustart in den Download-Modus (Flashen über USB) ---------- */
+
+static void reboot_to_download(const char *why)
+{
+    ESP_LOGW(TAG, "Neustart in den Download-Modus (%s)", why);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    tud_disconnect();
+    vTaskDelay(pdMS_TO_TICKS(50));
+    /* Die USB-Leitungen sind per RTC-Register auf USB-OTG (TinyUSB) geschaltet; das Register
+     * übersteht den Neustart. Zurück auf Hardware-Auswahl = USB-Serial-JTAG, damit der
+     * ROM-Bootloader dort den Download-Modus anbietet (esptool erkennt ihn wie gewohnt). */
+    REG_CLR_BIT(RTC_CNTL_USB_CONF_REG, RTC_CNTL_SW_HW_USB_PHY_SEL | RTC_CNTL_SW_USB_PHY_SEL);
+    REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
+    esp_restart();
+}
+
+static void on_line_coding(int itf, cdcacm_event_t *ev)
+{
+    if (ev->line_coding_changed_data.p_line_coding->bit_rate == 1200) reboot_to_download("1200 Baud");
+}
+
+/* esptool „classic reset“: (DTR=0,RTS=1) gefolgt von (DTR=1,RTS=0) innerhalb kurzer Zeit */
+static void on_line_state(int itf, cdcacm_event_t *ev)
+{
+    static int64_t t_reset;
+    bool dtr = ev->line_state_changed_data.dtr, rts = ev->line_state_changed_data.rts;
+    int64_t now = esp_timer_get_time();
+    if (!dtr && rts) t_reset = now;
+    else if (dtr && !rts && t_reset && now - t_reset < 500000) reboot_to_download("esptool-Reset");
+}
+
+/* ---------- Abgleich über Vendor-Bulk ---------- */
+
+static bool usb_send(void *ctx, const uint8_t *data, size_t len)
+{
+    size_t off = 0;
+    int64_t t0 = esp_timer_get_time();
+    while (off < len) {
+        if (!tud_vendor_mounted()) return false;
+        uint32_t avail = tud_vendor_write_available();
+        if (avail == 0) {
+            tud_vendor_write_flush();
+            if (esp_timer_get_time() - t0 > 3000000) { ESP_LOGW(TAG, "Senden: Zeitüberschreitung"); return false; }
+            vTaskDelay(1);
+            continue;
+        }
+        uint32_t n = (uint32_t)(len - off) < avail ? (uint32_t)(len - off) : avail;
+        off += tud_vendor_write(data + off, n);
+    }
+    tud_vendor_write_flush();
+    return true;
+}
+
+static void session_reset(const char *why)
+{
+    if (s_sess.authed) ESP_LOGI(TAG, "T3: Sitzung beendet (%s)", why);
+    bool was = s_sess.authed;
+    sync_session_reset(&s_sess);
+    sp_parser_init(&s_parser, s_rx_buf, SP_HDR_LEN + SP_MAX_PAYLOAD + SP_CRC_LEN);
+    sync_device_close();
+    if (was) app_post(EV_SYNC_STATE, SYNC_UI_DISCONNECTED);
+}
+
+static void vendor_task(void *arg)
+{
+    uint8_t chunk[RX_CHUNK];
+    int64_t last_rx = 0;
+    bool mounted_prev = false;
+
+    for (;;) {
+        bool mounted = tud_vendor_mounted();
+        if (mounted != mounted_prev) {
+            ESP_LOGI(TAG, "T3: USB-Abgleichkanal %s", mounted ? "verbunden" : "getrennt");
+            if (!mounted) session_reset("USB getrennt");
+            s_connected = mounted;
+            mounted_prev = mounted;
+            if (mounted) app_post(EV_SYNC_STATE, SYNC_UI_USB_ATTACHED);
+        }
+        if (!mounted) { vTaskDelay(pdMS_TO_TICKS(100)); continue; }
+
+        uint32_t n = tud_vendor_available() ? tud_vendor_read(chunk, sizeof(chunk)) : 0;
+        if (n == 0) {
+            if (s_sess.authed && last_rx && esp_timer_get_time() - last_rx > IDLE_RESET_US) {
+                session_reset("keine Daten");
+                last_rx = 0;
+            }
+            vTaskDelay(pdMS_TO_TICKS(2));
+            continue;
+        }
+        last_rx = esp_timer_get_time();
+        size_t pos = 0;
+        while (pos < n) {
+            size_t used = 0;
+            sp_frame_t f;
+            sp_result_t r = sp_parser_feed(&s_parser, chunk + pos, n - pos, &used, &f);
+            pos += used;
+            if (r == SP_FRAME) sync_session_handle(&s_sess, &f);
+            else if (r == SP_BAD_CRC) sync_session_send_error(&s_sess, 0, 0, "bad_frame", "CRC-Fehler");
+            else if (r == SP_TOO_LONG) sync_session_send_error(&s_sess, 0, 0, "bad_frame", "Rahmen zu lang");
+            else break;   /* SP_NEED_MORE */
+        }
+    }
+}
+
+esp_err_t usb_link_start(void)
+{
+    s_rx_buf = heap_caps_malloc(SP_HDR_LEN + SP_MAX_PAYLOAD + SP_CRC_LEN, MALLOC_CAP_SPIRAM);
+    s_tx_buf = heap_caps_malloc(SYNC_TX_CAP, MALLOC_CAP_SPIRAM);
+    if (!s_rx_buf || !s_tx_buf) return ESP_ERR_NO_MEM;
+
+    sync_device_ops(&s_ops);
+    s_ops.send = usb_send;
+    sync_session_init(&s_sess, &s_ops, s_tx_buf, SYNC_TX_CAP);
+    sp_parser_init(&s_parser, s_rx_buf, SP_HDR_LEN + SP_MAX_PAYLOAD + SP_CRC_LEN);
+
+    const tinyusb_config_t cfg = TINYUSB_DEFAULT_CONFIG();
+    esp_err_t err = tinyusb_driver_install(&cfg);
+    if (err != ESP_OK) return err;
+
+    const tinyusb_config_cdcacm_t acm = {
+        .cdc_port = TINYUSB_CDC_ACM_0,
+        .callback_line_state_changed = on_line_state,
+        .callback_line_coding_changed = on_line_coding,
+    };
+    err = tinyusb_cdcacm_init(&acm);
+    if (err != ESP_OK) return err;
+    /* Logs und stdin/stdout ab jetzt über den CDC-Kanal */
+    tinyusb_console_init(TINYUSB_CDC_ACM_0);
+
+    xTaskCreatePinnedToCore(vendor_task, "usbsync", 6144, NULL, 7, NULL, 0);
+    ESP_LOGI(TAG, "USB bereit: CDC (Log) + Vendor (Abgleich)");
+    return ESP_OK;
+}

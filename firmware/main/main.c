@@ -1,6 +1,7 @@
 /*
  * Sprachnotizen – Rekorder-Firmware
  *
+ * Phase 3: USB-Abgleich mit der App (Kopplung, Anmeldung, Audio holen), Profiltrennung.
  * Phase 2: Aufnahme + Oberfläche, Profile Arbeit/Privat mit Farbschema, Notizenliste nach Tagen,
  * Vollansicht, Profilauswahl über die Statusleiste, Menü, Standby-Uhr bei Bewegung.
  *
@@ -13,8 +14,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
-#include "driver/usb_serial_jtag.h"
-#include "driver/usb_serial_jtag_vfs.h"
 #include "bsp/esp-bsp.h"
 
 #include "board_pins.h"
@@ -28,6 +27,8 @@
 #include "input.h"
 #include "motion.h"
 #include "app.h"
+#include "pairs.h"
+#include "usb_link.h"
 #include "ui/ui.h"
 
 static const char *TAG = "main";
@@ -36,8 +37,6 @@ static const char *TAG = "main";
 /* Serielle Befehle für Tests und zum Uhrstellen ohne App (tools/serial_log.py --settime) */
 static void console_task(void *arg)
 {
-    usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
-    if (usb_serial_jtag_driver_install(&cfg) == ESP_OK) usb_serial_jtag_vfs_use_driver();
     setvbuf(stdin, NULL, _IONBF, 0);
     char line[64];
     for (;;) {
@@ -76,10 +75,14 @@ void app_main(void)
     setenv("TZ", TZ_BERLIN, 1);
     tzset();
 
+    /* USB zuerst: Log-Kanal steht damit früh bereit, Flashen über USB bleibt möglich */
+    settings_init();                                /* initialisiert auch NVS */
+    pairs_init();
+    esp_err_t usb_err = usb_link_start();
+
     ESP_ERROR_CHECK(bsp_i2c_init());
     bool ok_pmu = axp2101_init() == ESP_OK;         /* schaltet u. a. die Mikrofon-Schiene ein */
     bool ok_rtc = pcf85063_init() == ESP_OK && pcf85063_sync_system_time() == ESP_OK;
-    settings_init();
     bool ok_imu = qmi8658_init() == ESP_OK;
 
     bool ok_sd = bsp_sdcard_mount() == ESP_OK;
@@ -103,6 +106,7 @@ void app_main(void)
     if (ok_imu) motion_start();
     xTaskCreate(console_task, "console", 4096, NULL, 3, NULL);
 
-    ESP_LOGI(TAG, "T2: BEREIT %s pmu=%d rtc=%d imu=%d sd=%d audio=%d notizen=%u",
-             APP_VERSION, ok_pmu, ok_rtc, ok_imu, ok_sd, ok_audio, (unsigned)(ok_sd ? notes_count() : 0));
+    ESP_LOGI(TAG, "T3: BEREIT %s pmu=%d rtc=%d imu=%d sd=%d audio=%d usb=%s notizen=%u handys=%d",
+             APP_VERSION, ok_pmu, ok_rtc, ok_imu, ok_sd, ok_audio, esp_err_to_name(usb_err),
+             (unsigned)(ok_sd ? notes_count() : 0), pairs_count());
 }

@@ -1,0 +1,115 @@
+# Abgleich-Protokoll Rekorder ↔ Handy
+
+Version 1. Gilt für USB (Phase 3) und Bluetooth (Phase 6) gleichermaßen.
+Umsetzung: Firmware `firmware/main/core/sync_proto.c`, `sync_session.c`;
+App `android/app/src/main/java/de/sprachnotizen/app/proto/Protocol.kt`, `sync/SyncClient.kt`.
+
+## Transport
+
+**USB:** Der Rekorder ist ein USB-Kombigerät mit VID `0x303A` (Espressif) und PID `0x4021`
+(TinyUSB-Standard-PID für CDC + Vendor; nur für die eigene Nutzung, für eine Weitergabe des
+Geräts bei Espressif eine eigene PID beantragen).
+
+| Schnittstelle | Klasse | Zweck |
+|---|---|---|
+| CDC-ACM „Sprachnotizen Log“ | 0x02/0x0A | Logs, serielle Befehle (`status`, `settime`, …), Neustart zum Flashen |
+| Vendor | 0xFF | Abgleich, je ein Bulk-Endpunkt IN/OUT (64 Byte, Full Speed) |
+
+Die App erkennt den Rekorder an VID/PID (`res/xml/device_filter.xml`) und startet beim Anstecken.
+
+**Bluetooth (Phase 6):** derselbe Byte-Strom über eine GATT-Charakteristik (Schreiben/Benachrichtigen).
+
+## Rahmen
+
+```
+'S' 'N' | ver (1) | type (1) | seq (u16 LE) | flags (u16 LE, 0) | len (u32 LE) | payload[len] | crc32 (u32 LE)
+```
+
+- Kopf 12 Byte, `ver` = 1, Nutzdaten höchstens 64 KiB.
+- `crc32`: CRC-32/IEEE (wie zlib, `java.util.zip.CRC32`) über Kopf + Nutzdaten.
+- Antworttyp = Anfragetyp | `0x80`, gleiche `seq`. Fehler: Typ `0xFF`.
+- Unlesbare Rahmen (CRC, Länge) werden verworfen; der Empfänger sucht den nächsten Rahmenanfang.
+- Nutzdaten sind JSON (UTF-8), außer `AUDIO_DATA`.
+
+## Befehle
+
+| Typ | Name | Anfrage | Antwort | Anmeldung nötig |
+|---|---|---|---|---|
+| 0x01 | HELLO | `{proto, app, device_id}` | `{proto, device, fw, serial, paired, profile?, max_chunk}` | nein |
+| 0x02 | PAIR_REQUEST | `{device_id, profile, name, secret}` | `{status:"pending"}` | nein |
+| 0x03 | PAIR_STATUS | `{device_id}` | `{status: none\|pending\|accepted\|rejected}` | nein |
+| 0x04 | AUTH_BEGIN | `{device_id}` | `{nonce}` | nein |
+| 0x05 | AUTH | `{device_id, nonce, mac}` | `{ok, mac, profile}` | nein |
+| 0x06 | SET_TIME | `{unix}` | `{ok}` | ja |
+| 0x10 | LIST_PENDING | `{}` | `{notes:[{id, created, duration, size}]}` | ja |
+| 0x11 | GET_AUDIO | `{id, offset, max}` | `AUDIO_DATA` (0x91), binär | ja |
+| 0x12 | ACK_AUDIO | `{id}` | `{ok}` | ja |
+| 0x20 | PUT_TEXT | Phase 5 | `not_implemented` | ja |
+| 0x21 | PUT_UPDATE | Phase 5 | `not_implemented` | ja |
+| 0x22 | DELETE | Phase 5 | `not_implemented` | ja |
+| 0x30 | BYE | `{}` | `{ok}`, Sitzung endet | nein |
+
+`profile` ist `"work"` oder `"private"`. `secret`, `nonce`, `mac` sind Base64 (Standardalphabet).
+`created` Unix-Zeit (UTC), `duration` in ms, `size` in Byte.
+
+**AUDIO_DATA** (0x91): `offset (u32 LE) | total (u32 LE) | Daten`. Höchstens 16 KiB je Block.
+Ein leerer Block bedeutet: Ende erreicht.
+
+**Fehler** (0xFF): `{error, message, request}`. Codes: `bad_frame`, `bad_version`, `bad_request`,
+`unknown_command`, `not_paired`, `auth_required`, `auth_failed`, `not_found`, `pair_full`, `busy`,
+`io_error`, `not_implemented`.
+
+Unbekannte Befehle werden mit `unknown_command` abgelehnt, unbekannte JSON-Felder ignoriert.
+`proto` in HELLO erlaubt spätere Erweiterungen (z. B. Kalender-Termine an den Rekorder).
+
+## Ablauf eines Abgleichs
+
+```
+HELLO ─► paired?
+  nein: PAIR_REQUEST ─► Rekorder zeigt „Neues Handy: Arbeit – koppeln?“ + Code
+        PAIR_STATUS (jede Sekunde) bis accepted / rejected (Zeitlimit 120 s)
+AUTH_BEGIN ─► nonce_dev
+AUTH (nonce_app, mac_app) ─► mac_dev (App prüft: Rekorder kennt das Geheimnis)
+SET_TIME
+LIST_PENDING
+für jede Notiz: GET_AUDIO (offset 0, 16 KiB …) ─► vollständig gespeichert ─► ACK_AUDIO
+BYE
+```
+
+Robustheit:
+- Jeder Befehl ist wiederholbar. Ein wiederholtes `ACK_AUDIO` ändert nichts.
+- Die App speichert Teil-Downloads (`<id>.wav.part`) und setzt beim nächsten Mal am Ende fort.
+- Nach `ACK_AUDIO` gilt die Notiz auf dem Rekorder als „übertragen“. **Das Audio bleibt auf dem
+  Rekorder**, bis der Text angekommen ist (`PUT_TEXT`, Phase 5).
+- Bricht die Verbindung ab, setzt der Rekorder die Sitzung zurück (USB getrennt oder 60 s ohne Daten).
+
+## Kopplung und Anmeldung
+
+- Die App erzeugt einmalig eine Geräte-ID (UUID) und ein 32-Byte-Geheimnis.
+- Kopplungscode (6 Ziffern, auf beiden Seiten berechnet, nicht übertragen):
+  `HMAC-SHA256(secret, "SN-PAIR" ‖ device_id)`, erste 4 Byte big-endian, mod 1 000 000.
+- Der Rekorder speichert höchstens 2 Handys (Geräte-ID, Geheimnis, Profil-Typ, Name) im NVS.
+  Ein drittes wird mit `pair_full` abgewiesen. Entkoppeln: Menü → Gekoppelte Handys.
+- Anmeldung, gegenseitig:
+  - App: `mac_app = HMAC(secret, "SN-AUTH-APP" ‖ nonce_dev ‖ nonce_app ‖ device_id)`
+  - Rekorder: `mac_dev = HMAC(secret, "SN-AUTH-DEV" ‖ nonce_app ‖ nonce_dev ‖ device_id)`
+  - Jede `nonce_dev` gilt nur für einen Versuch.
+
+## Profiltrennung
+
+Nach der Anmeldung kennt der Rekorder den Profil-Typ des Handys. Er listet nur Notizen dieses
+Typs. `GET_AUDIO` und `ACK_AUDIO` für Notizen eines anderen Profils antworten mit `not_found`:
+Die Notizen sind für dieses Handy unsichtbar, nicht nur verboten.
+
+## Testvektoren
+
+Geheimnis `00 01 02 … 1f`, Geräte-ID `test-device-0001`, `nonce_dev = 10 11 … 1f`, `nonce_app = 20 21 … 2f`:
+
+| Wert | Ergebnis |
+|---|---|
+| Kopplungscode | `516942` |
+| `mac_app` | `3433ca4c6387716e1176b65505f6690bcc7b35023b875a3b1db05633faf5f614` |
+| `mac_dev` | `86dd4c6a605ef1566fe4ed0f57001ff213d2e56c05183ffdcb7bf611e9357ab1` |
+| HELLO, seq 7, Nutzdaten `{}` | `534e010107000000020000007b7dfb8efada` |
+
+Geprüft in `firmware/test_host/test_sync.c` und `android/app/src/test/.../ProtocolTest.kt`.

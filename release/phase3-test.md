@@ -1,0 +1,56 @@
+# Phase 3 – USB-Abgleich, Kopplung, Android-App
+
+Firmware 0.3.0, App 0.3.0. In Phase 3 holt die App nur das Audio; Transkription folgt in Phase 4,
+Texte zurück an den Rekorder in Phase 5.
+
+## Wichtig: USB ändert sich
+
+Ab dieser Firmware meldet sich der Rekorder als **TinyUSB-Kombigerät** (Log-Port + Abgleich-Kanal).
+- Der Log-Port bekommt unter Windows wahrscheinlich eine **neue COM-Nummer** (Geräte-Manager:
+  „Sprachnotizen Log“ bzw. „USB Serial Device“).
+- **Flashen** ab jetzt mit `flash.py`: Es startet den Rekorder selbst im Download-Modus neu.
+- Notfall: BOOT halten, USB-C einstecken, loslassen → Download-Modus (alte COM-Nummer), dann `flash.py`.
+
+## Installation
+
+1. Firmware einmalig noch auf dem alten Weg (der Rekorder läuft noch mit Phase 2):
+
+```bash
+python -m esptool --chip esp32s3 -p COM5 write-flash 0 sprachnotizen_phase3_merged.bin
+```
+
+2. Neuen COM-Port im Geräte-Manager ablesen, Log starten:
+
+```bash
+python serial_log.py --settime -t 600 -o log3.txt
+```
+
+3. App: `sprachnotizen-0.3.0.apk` aufs Privathandy kopieren und öffnen (Installation aus
+   unbekannter Quelle erlauben). Beim ersten Start „Privat“ wählen, Benachrichtigungen erlauben.
+
+## Testliste
+
+| # | Test | Erwartung |
+|---|---|---|
+| 1 | Rekorder startet mit 0.3.0 | Liste wie bisher; Log zeigt `T3: BEREIT 0.3.0 … usb=ESP_OK` |
+| 2 | 2 Notizen im Profil **Privat**, 1 Notiz im Profil **Arbeit** aufnehmen | 3× „⏳ wartet auf Abgleich“ |
+| 3 | Rekorder per USB-C ans Privathandy | Android fragt „Sprachnotizen öffnen?“ → OK (gern „immer“) |
+| 4 | Kopplung | App zeigt 6-stelligen Code; Rekorder zeigt „Neues Handy: Privat“ mit **demselben** Code → „Koppeln“ |
+| 5 | Abgleich | Rekorder: „Abgleich … 1/2“, dann „✓ 2 Aufnahmen übertragen“. App: 2 Aufnahmen, antippen spielt ab |
+| 6 | Profiltrennung | Die Arbeit-Notiz ist **nicht** auf dem Privathandy; auf dem Rekorder steht sie weiter auf „wartet“ |
+| 7 | Privat-Notizen auf dem Rekorder | „✓ übertragen, Text folgt“ |
+| 8 | Abstecken und wieder anstecken | App startet, meldet „nichts Neues“, keine erneute Kopplung |
+| 9 | Abbruch: lange Aufnahme (1 min), beim Abgleich nach 1–2 s abstecken, wieder anstecken | Abgleich läuft weiter, Aufnahme vollständig |
+| 10 | Menü → Gekoppelte Handys | Privathandy steht drin; „Entkoppeln“ → beim nächsten Anstecken neue Kopplung |
+| 11 | Kopplung ablehnen | App: „Kopplung am Rekorder abgelehnt“, keine Übertragung |
+| 12 | Flashen mit `flash.py` | Rekorder startet in den Download-Modus, flasht, startet neu |
+
+Arbeitshandy: wenn verfügbar, gleich mit „Arbeit“ koppeln → nur die Arbeit-Notiz kommt dort an.
+
+## Automatische Tests
+
+- Firmware (PC): `make -C firmware/test_host test` – 251 Prüfungen, u. a. Protokoll-Parser,
+  Kopplung, abgelehntes/fremdes Handy, Anmeldung, Profiltrennung, Audio in Blöcken.
+- App (PC): `./gradlew testDebugUnitTest` – Testvektoren gegen die Firmware, Parser, Tagesgruppierung,
+  Abgleich gegen nachgebildeten Rekorder (Kopplung, Ablehnung, falsches Profil, falsches Geheimnis,
+  Fortsetzen nach Abbruch).

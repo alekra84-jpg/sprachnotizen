@@ -13,7 +13,7 @@ schreibt sie offline mit Whisper ab und schickt den Text zurück auf den Rekorde
 
 ## Stand
 
-**Phase 2 – Aufnahme und Oberfläche** (Profile, Notizenliste, Standby-Uhr). Testliste: [docs/phase2-test.md](docs/phase2-test.md). Phase 1: [docs/phase1-test.md](docs/phase1-test.md).
+**Phase 3 – USB-Abgleich und Android-App** (Kopplung, Audio holen, Profiltrennung). Testliste: [docs/phase3-test.md](docs/phase3-test.md), Protokoll: [docs/protocol.md](docs/protocol.md). Frühere Phasen: [Phase 2](docs/phase2-test.md), [Phase 1](docs/phase1-test.md).
 Pinbelegung und offene Punkte: [docs/hardware.md](docs/hardware.md).
 
 ## Voraussetzungen
@@ -38,3 +38,27 @@ Logs: `python tools/serial_log.py -t 60` (nicht `idf.py monitor`).
 Klappt das Flashen nicht: BOOT gedrückt halten, USB-C einstecken, BOOT loslassen (Download-Modus).
 
 Folgt in späteren Phasen: App installieren, Kopplung, erster Abgleich, Whisper-Modell.
+
+## Flashen ab Phase 3
+
+Die Firmware nutzt USB selbst (Log-Kanal + Abgleich). Flashen daher mit:
+
+```bash
+python tools/flash.py release/sprachnotizen_phase3_merged.bin
+```
+
+Das Skript startet den Rekorder im Download-Modus neu und flasht dann. Notfall: BOOT halten, einstecken, loslassen.
+
+## App bauen und installieren
+
+```bash
+cd android
+./gradlew testDebugUnitTest assembleDebug
+```
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Beim ersten Start wählt man „Arbeit“ oder „Privat“. Kopplung: Rekorder per USB-C anstecken, Code in App und
+auf dem Rekorder vergleichen, am Rekorder „Koppeln“ tippen.

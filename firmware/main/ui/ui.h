@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef enum { UI_LIST, UI_DETAIL, UI_MENU, UI_PICKER, UI_REC, UI_CLOCK } ui_screen_t;
+typedef enum { UI_LIST, UI_DETAIL, UI_MENU, UI_PICKER, UI_REC, UI_CLOCK, UI_PAIR, UI_PAIRS } ui_screen_t;
 
 bool ui_lock(int32_t timeout_ms);       /* < 0 = unbegrenzt */
 void ui_unlock(void);
@@ -23,6 +23,10 @@ void ui_show_rec(void);
 void ui_rec_update(uint32_t elapsed_ms);
 void ui_show_clock(void);
 void ui_clock_update(void);
+
+void ui_show_pair_request(const char *phone_name, bool is_private, uint32_t code);
+void ui_show_pairs(void);                /* Menü: gekoppelte Handys */
+void ui_sync_banner(const char *text);   /* NULL = ausblenden */
 
 void ui_statusbar_update(void);
 void ui_toast(const char *text, uint32_t ms);
