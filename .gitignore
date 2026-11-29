@@ -15,3 +15,7 @@ android/local.properties
 !release/*.bin
 docs/*-log.txt
 __pycache__/
+firmware/test_host/test_core
+firmware/test_host/sim/sim
+firmware/test_host/sim/build/
+firmware/test_host/sim/out/

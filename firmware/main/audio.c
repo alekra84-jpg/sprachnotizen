@@ -32,7 +32,7 @@ static TaskHandle_t s_rec_task;
 static SemaphoreHandle_t s_rec_done;
 static int64_t s_t_press;
 static int s_volume = 80;
-static float s_gain_db = 30.0f;
+static float s_gain_db = 36.0f;   /* Phase 1: bei 30 dB nur ca. 5 % Pegel */
 
 typedef enum { CMD_BEEP, CMD_PLAY } cmd_type_t;
 typedef struct { cmd_type_t type; uint16_t freq, ms; char path[64]; } audio_cmd_t;

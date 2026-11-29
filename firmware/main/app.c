@@ -1,0 +1,299 @@
+#include "app.h"
+#include <string.h>
+#include <time.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "lvgl.h"
+#include "bsp/esp-bsp.h"
+#include "ui/ui.h"
+#include "settings.h"
+#include "notes_store.h"
+#include "recorder.h"
+#include "audio.h"
+#include "axp2101.h"
+#include "motion.h"
+
+static const char *TAG = "app";
+
+#define DISPLAY_TIMEOUT_MS   20000
+#define DOUBLE_PRESS_MS      500
+#define TICK_MS              200
+#define BRIGHT_NORMAL        80
+#define BRIGHT_CLOCK         35
+#define BATTERY_CHECK_MS     15000
+#define BATTERY_SHUTDOWN_PCT 5
+
+typedef enum { DISP_OFF, DISP_CLOCK, DISP_ON, DISP_REC } disp_t;
+static const char *DISP_NAMES[] = { "aus", "Uhr", "an", "Aufnahme" };
+
+static QueueHandle_t s_q;
+static disp_t s_disp = DISP_ON;
+static int64_t s_clock_until_ms, s_last_pwr_ms, s_last_batt_ms;
+static int s_last_minute = -1;
+
+static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
+
+void app_post(app_ev_type_t type, int32_t arg)
+{
+    app_event_t ev = { .type = type, .arg = arg };
+    if (s_q) xQueueSend(s_q, &ev, 0);
+}
+
+void app_post_id(app_ev_type_t type, const char *id)
+{
+    app_event_t ev = { .type = type };
+    strlcpy(ev.id, id ? id : "", sizeof(ev.id));
+    if (s_q) xQueueSend(s_q, &ev, 0);
+}
+
+/* ---------- Anzeige ---------- */
+
+static void set_disp(disp_t d)
+{
+    if (d == s_disp) return;
+    ESP_LOGI(TAG, "T2: Anzeige %s -> %s", DISP_NAMES[s_disp], DISP_NAMES[d]);
+    lv_indev_t *indev = bsp_display_get_input_dev();
+    switch (d) {
+    case DISP_OFF:
+        bsp_display_brightness_set(0);
+        if (indev) lv_indev_enable(indev, false);   /* Touch nur bei eingeschaltetem Display */
+        motion_set_enabled(settings_get()->clock_on_motion);
+        break;
+    case DISP_CLOCK:
+        bsp_display_brightness_set(BRIGHT_CLOCK);
+        if (indev) lv_indev_enable(indev, true);
+        break;
+    default:
+        bsp_display_brightness_set(BRIGHT_NORMAL);
+        if (indev) lv_indev_enable(indev, true);
+        motion_set_enabled(false);
+        break;
+    }
+    lv_display_trigger_activity(NULL);
+    s_disp = d;
+}
+
+static void wake_to_list(void)
+{
+    ui_show_list();
+    set_disp(DISP_ON);
+}
+
+static void beep(uint16_t f, uint16_t ms)
+{
+    if (settings_get()->beep) audio_beep(f, ms);
+}
+
+/* Abgleich: kommt mit Phase 3 (USB) und Phase 6 (Bluetooth) */
+static void start_sync(void)
+{
+    beep(1400, 60);
+    ui_toast("Abgleich folgt: USB in Phase 3, Bluetooth in Phase 6", 3000);
+    ESP_LOGI(TAG, "T2: ABGLEICH angefordert (noch nicht umgesetzt)");
+}
+
+/* ---------- Ereignisse ---------- */
+
+static void on_menu_item(menu_item_t item)
+{
+    settings_t *st = settings_get();
+    switch (item) {
+    case MENU_FILTER:     st->show_both = !st->show_both; break;
+    case MENU_BEEP:       st->beep = !st->beep; break;
+    case MENU_CLOCK:      st->clock_on_motion = !st->clock_on_motion; break;
+    case MENU_CLOCK_SECS: st->clock_secs = st->clock_secs >= 15 ? 5 : (st->clock_secs < 8 ? 8 : st->clock_secs + 2); break;
+    case MENU_SENS:       st->motion_sens = (motion_sens_t)((st->motion_sens + 1) % 3);
+                          motion_set_sensitivity(st->motion_sens); break;
+    case MENU_AUTOSYNC:   st->auto_sync = !st->auto_sync; break;
+    default: return;
+    }
+    settings_save();
+    ui_show_menu();
+}
+
+static void handle(const app_event_t *ev)
+{
+    settings_t *st = settings_get();
+    switch (ev->type) {
+    case EV_REC_CONFIRMED:
+        ui_show_rec();
+        set_disp(DISP_REC);
+        beep(1200, 90);
+        break;
+
+    case EV_REC_SAVED:
+        beep(800, 90);
+        ui_show_list();
+        set_disp(DISP_ON);
+        ui_toast("Gespeichert \xE2\x80\x93 wartet auf Abgleich", 2500);
+        break;
+
+    case EV_REC_DISCARDED:
+        break;
+
+    case EV_REC_ERROR:
+        audio_beep(300, 300);
+        wake_to_list();
+        ui_toast(ev->arg == REC_ERR_NO_SD ? "Keine SD-Karte \xE2\x80\x93 Aufnahme nicht m\xC3\xB6glich"
+                                          : "Aufnahme konnte nicht gespeichert werden", 4000);
+        break;
+
+    case EV_PWR_SHORT: {
+        int64_t t = now_ms();
+        bool dbl = (t - s_last_pwr_ms) < DOUBLE_PRESS_MS;
+        s_last_pwr_ms = dbl ? 0 : t;
+        if (s_disp == DISP_REC) break;
+        if (dbl) {
+            /* Doppelt: erster Druck hat evtl. ausgeschaltet -> wieder an und abgleichen */
+            wake_to_list();
+            start_sync();
+        } else if (s_disp == DISP_ON) {
+            set_disp(DISP_OFF);
+        } else {
+            wake_to_list();
+        }
+        break;
+    }
+
+    case EV_LIFT:
+        if (s_disp == DISP_OFF && st->clock_on_motion) {
+            ui_show_clock();
+            set_disp(DISP_CLOCK);
+            s_clock_until_ms = now_ms() + st->clock_secs * 1000;
+        }
+        break;
+
+    case EV_UI_TAP_CLOCK:
+        if (s_disp == DISP_CLOCK) wake_to_list();
+        break;
+
+    case EV_UI_OPEN_PICKER:
+        ui_show_picker();
+        break;
+
+    case EV_UI_SELECT_PROFILE:
+        if (ev->arg >= 0 && ev->arg != st->active_profile && settings_profile((uint8_t)ev->arg)) {
+            st->active_profile = (uint8_t)ev->arg;
+            settings_save();
+            ui_apply_theme();
+            beep(1500, 60);
+            ESP_LOGI(TAG, "T2: Profil gewechselt auf %s", settings_active_profile()->name);
+        }
+        ui_show_list();
+        break;
+
+    case EV_UI_OPEN_NOTE: {
+        notes_lock();
+        note_t *n = notes_find(ev->id);
+        if (n && n->status == NOTE_DONE && !n->read) {
+            n->read = true;
+            notes_save_all();
+        }
+        notes_unlock();
+        ui_show_detail(ev->id);
+        break;
+    }
+
+    case EV_UI_BACK:
+        ui_show_list();
+        break;
+
+    case EV_UI_OPEN_MENU:
+        ui_show_menu();
+        break;
+
+    case EV_UI_MENU_ITEM:
+        on_menu_item((menu_item_t)ev->arg);
+        break;
+
+    case EV_UI_SYNC:
+        start_sync();
+        break;
+
+    case EV_UI_MOVE_NOTE: {
+        const profile_t *other = NULL;
+        notes_lock();
+        note_t *n = notes_find(ev->id);
+        if (n && note_can_move(n)) {
+            other = profile_other(st->profiles, st->profile_count, n->profile);
+            if (other) {
+                n->profile = other->id;
+                notes_save_all();
+            }
+        }
+        notes_unlock();
+        ui_show_list();
+        if (other) {
+            char b[64];
+            snprintf(b, sizeof(b), "Verschoben nach \xE2\x80\x9E%s\xE2\x80\x9C", other->name);
+            ui_toast(b, 2500);
+        }
+        break;
+    }
+    }
+}
+
+/* ---------- regelmäßige Aufgaben ---------- */
+
+static void tick(void)
+{
+    int64_t t = now_ms();
+    time_t now = time(NULL);
+    struct tm lt;
+    localtime_r(&now, &lt);
+    bool minute_changed = lt.tm_min != s_last_minute;
+    s_last_minute = lt.tm_min;
+
+    switch (s_disp) {
+    case DISP_REC:
+        ui_rec_update(recorder_elapsed_ms());
+        break;
+    case DISP_ON:
+        if (lv_display_get_inactive_time(NULL) > DISPLAY_TIMEOUT_MS) set_disp(DISP_OFF);
+        else if (minute_changed) ui_statusbar_update();
+        break;
+    case DISP_CLOCK:
+        if (t >= s_clock_until_ms) set_disp(DISP_OFF);
+        else if (minute_changed) ui_clock_update();
+        break;
+    default:
+        break;
+    }
+
+    if (t - s_last_batt_ms >= BATTERY_CHECK_MS) {
+        s_last_batt_ms = t;
+        axp2101_status_t ps = {0};
+        if (axp2101_get_status(&ps) == ESP_OK && s_disp == DISP_ON) ui_statusbar_update();
+        if (ps.battery_present && !ps.vbus_present && ps.percent >= 0 && ps.percent < BATTERY_SHUTDOWN_PCT
+            && !recorder_active()) {
+            ESP_LOGW(TAG, "Akku %d %% – schalte aus", ps.percent);
+            wake_to_list();
+            ui_toast("Akku leer \xE2\x80\x93 Ger\xC3\xA4t schaltet aus", 5000);
+            ui_unlock();
+            vTaskDelay(pdMS_TO_TICKS(2500));
+            axp2101_power_off();
+            ui_lock(-1);
+        }
+    }
+}
+
+static void app_task(void *arg)
+{
+    app_event_t ev;
+    for (;;) {
+        bool got = xQueueReceive(s_q, &ev, pdMS_TO_TICKS(TICK_MS)) == pdTRUE;
+        ui_lock(-1);
+        if (got) handle(&ev);
+        tick();
+        ui_unlock();
+    }
+}
+
+void app_start(void)
+{
+    s_q = xQueueCreate(16, sizeof(app_event_t));
+    xTaskCreatePinnedToCore(app_task, "app", 6144, NULL, 8, NULL, 1);
+}

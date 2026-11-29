@@ -13,7 +13,7 @@ schreibt sie offline mit Whisper ab und schickt den Text zurück auf den Rekorde
 
 ## Stand
 
-**Phase 1 – Inbetriebnahme** (Testfirmware). Ablauf und Testliste: [docs/phase1-test.md](docs/phase1-test.md).
+**Phase 2 – Aufnahme und Oberfläche** (Profile, Notizenliste, Standby-Uhr). Testliste: [docs/phase2-test.md](docs/phase2-test.md). Phase 1: [docs/phase1-test.md](docs/phase1-test.md).
 Pinbelegung und offene Punkte: [docs/hardware.md](docs/hardware.md).
 
 ## Voraussetzungen
