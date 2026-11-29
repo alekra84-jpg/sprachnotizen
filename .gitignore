@@ -1,0 +1,16 @@
+# ESP-IDF
+firmware/build/
+firmware/managed_components/
+firmware/dependencies.lock
+firmware/sdkconfig
+firmware/sdkconfig.old
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+# Sicherungen / Logs
+*.bin
+docs/*-log.txt
+__pycache__/
