@@ -130,7 +130,7 @@ static void on_touch(lv_event_t *e)
         ESP_LOGI(TAG, "T1: Touch x=%d y=%d", (int)p.x, (int)p.y);
     }
     lv_obj_set_pos(dot_touch, p.x - 10, p.y - 10);
-    lv_obj_remove_flag(dot_touch, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(dot_touch, false);
 }
 
 static lv_obj_t *make_btn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, lv_obj_t **lbl_out)
@@ -163,8 +163,8 @@ static void ui_create(void)
     lv_obj_set_style_pad_all(col, 12, 0);
     lv_obj_set_style_pad_row(col, 6, 0);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);   /* Touch geht an den Bildschirm */
-    lv_obj_add_flag(col, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_clickable(col, false);   /* Touch geht an den Bildschirm */
+    lv_obj_set_event_bubble(col, true);
 
     lv_obj_t *title = make_label(col, &lv_font_montserrat_20, lv_color_hex(0x2F7DF6));
     lv_label_set_text(title, "Sprachnotizen - Phase 1 Test");
@@ -185,7 +185,7 @@ static void ui_create(void)
     lv_obj_set_style_border_width(row, 0, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     make_btn(row, "Ton", on_btn_beep, NULL);
     make_btn(row, "Abspielen", on_btn_play, NULL);
     make_btn(row, "IMU: Lage", on_btn_imu, &btn_imu_lbl);
@@ -196,8 +196,8 @@ static void ui_create(void)
     lv_obj_set_style_radius(dot_touch, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(dot_touch, lv_color_hex(0x1FB57A), 0);
     lv_obj_set_style_border_width(dot_touch, 0, 0);
-    lv_obj_remove_flag(dot_touch, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(dot_touch, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(dot_touch, false);
+    lv_obj_set_hidden(dot_touch, true);
 }
 
 static void ui_update(void)

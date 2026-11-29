@@ -1,7 +1,7 @@
 # ESP-IDF
 firmware/build/
 firmware/managed_components/
-firmware/dependencies.lock
+# dependencies.lock wird eingecheckt (reproduzierbare Builds)
 firmware/sdkconfig
 firmware/sdkconfig.old
 # Android
@@ -12,5 +12,6 @@ android/local.properties
 *.apk
 # Sicherungen / Logs
 *.bin
+!release/*.bin
 docs/*-log.txt
 __pycache__/
