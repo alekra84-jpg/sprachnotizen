@@ -59,10 +59,21 @@ Zum Schluss `python tools/serial_log.py --send status -t 3` aufrufen. Das gibt a
 | 5 | Touch | ✓ (ab 1c; vorher BSP-Fehler bei der LVGL-Sperre) |
 | 6 | Key3 < 0,4 s | ✓ verworfen |
 | 7 | Aufnahme 6,3 s | ✓ 6,4 s Datei, Start nach 2 ms |
-| 8 | Abspielen | offen |
+| 8 | Abspielen | ✓ Stimme klar verständlich (ab 1d) |
+| 10 | Piepton | ✓ hörbar |
+| 12 | Akku | ✓ 100 % am USB (Betrieb ohne USB noch nicht geprüft) |
+| 13 | IMU Lage | ✓ x=−33, y=82, z≈885 mg → Betrag ≈ 890 mg (ca. 11 % zu niedrig, später kalibrieren) |
 | 9 | Dateiname auf SD | ✓ `/rec/20261129_112548.wav` |
 | 11 | Uhrzeit | ✓ |
 | 14 | IMU INT1 | ✓ GPIO17 |
 | 15 | IMU INT2 | ✓ GPIO21 |
 | 16 | RTC INT | ✓ GPIO13, alle 30 s |
 | 17 | PMU-IRQ | ✓ GPIO16 |
+
+### Erkenntnisse für Phase 2
+
+- **Mic-Pegel:** Spitzen nur ca. 5 % bei normaler Sprache in ca. 30 cm Abstand (30 dB Verstärkung), die Aufnahme ist aber klar
+  verständlich. Für Whisper: Verstärkung auf ca. 36 dB erhöhen und/oder Pegel normalisieren (Firmware oder App).
+- **Start-Piepton wird mit aufgenommen** (Spitze 100 %): Aufnahme erst nach dem Piepton schreiben oder die ersten ~120 ms verwerfen.
+- **PMU:** Alle LDOs an (0xff), ALDO1 = 3,3 V. Die Firmware setzt die Spannung jetzt wie der Waveshare-Board-Code.
+- **Bewegungserkennung** löst bei 150 mg sehr oft aus → Schwelle und Auswertung (Anheben/Drehen statt Gehen) in Phase 2.
