@@ -9,6 +9,7 @@
  * damit tools/serial_log.py sie mitschneiden kann.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <sys/stat.h>
@@ -405,6 +406,12 @@ static void console_task(void *arg)
             } else if (strncmp(line, "imu", 3) == 0 && line[3] >= '0' && line[3] <= '2') {
                 imu_mode_t m = (imu_mode_t)(line[3] - '0');
                 if (ui_lock(500)) { set_imu_mode(m); ui_unlock(); }
+            } else if (strncmp(line, "pmu", 3) == 0) {
+                axp2101_dump();
+            } else if (strncmp(line, "vol ", 4) == 0) {
+                audio_set_volume(atoi(line + 4));
+            } else if (strncmp(line, "gain ", 5) == 0) {
+                audio_set_mic_gain((float)atof(line + 5));
             } else if (strncmp(line, "beep", 4) == 0) {
                 audio_beep(1000, 150);
             } else if (strncmp(line, "play", 4) == 0) {

@@ -20,7 +20,6 @@ static const char *TAG = "audio";
 
 #define SAMPLE_RATE     16000
 #define CHUNK_FRAMES    320            /* 20 ms */
-#define MIC_GAIN_DB     30.0f
 #define FILE_BUF_SIZE   (32 * 1024)
 
 static esp_codec_dev_handle_t s_mic, s_spk;
@@ -32,7 +31,8 @@ static volatile bool s_rec_run;
 static TaskHandle_t s_rec_task;
 static SemaphoreHandle_t s_rec_done;
 static int64_t s_t_press;
-static int s_volume = 70;
+static int s_volume = 80;
+static float s_gain_db = 30.0f;
 
 typedef enum { CMD_BEEP, CMD_PLAY } cmd_type_t;
 typedef struct { cmd_type_t type; uint16_t freq, ms; char path[64]; } audio_cmd_t;
@@ -176,7 +176,8 @@ static void play_tone(uint16_t freq, uint16_t ms)
             int16_t v = (int16_t)(sinf(2.0f * (float)M_PI * freq * k / SAMPLE_RATE) * 12000.0f * env);
             buf[2 * i] = buf[2 * i + 1] = v;
         }
-        esp_codec_dev_write(s_spk, buf, n * 2 * sizeof(int16_t));
+        int r = esp_codec_dev_write(s_spk, buf, n * 2 * sizeof(int16_t));
+        if (r != ESP_CODEC_DEV_OK) ESP_LOGE(TAG, "Lautsprecher-Schreibfehler %d", r);
         done += n;
     }
 }
@@ -188,11 +189,17 @@ static void play_file(const char *path)
     fseek(f, sizeof(wav_header_t), SEEK_SET);
     int16_t in[CHUNK_FRAMES], out[CHUNK_FRAMES * 2];
     size_t n;
+    int peak = 0; uint32_t total = 0;
     while ((n = fread(in, sizeof(int16_t), CHUNK_FRAMES, f)) > 0) {
-        for (size_t i = 0; i < n; i++) out[2 * i] = out[2 * i + 1] = in[i];
+        for (size_t i = 0; i < n; i++) {
+            out[2 * i] = out[2 * i + 1] = in[i];
+            if (abs(in[i]) > peak) peak = abs(in[i]);
+        }
+        total += n;
         esp_codec_dev_write(s_spk, out, n * 2 * sizeof(int16_t));
     }
     fclose(f);
+    ESP_LOGI(TAG, "T1: Abgespielt %s: %lu ms, Spitze %d%%", path, (unsigned long)(total / 16), peak * 100 / 32768);
 }
 
 static void play_task(void *arg)
@@ -200,7 +207,7 @@ static void play_task(void *arg)
     audio_cmd_t cmd;
     for (;;) {
         if (xQueueReceive(s_cmd_q, &cmd, portMAX_DELAY)) {
-            if (cmd.type == CMD_BEEP) play_tone(cmd.freq, cmd.ms);
+            if (cmd.type == CMD_BEEP) { play_tone(cmd.freq, cmd.ms); ESP_LOGI(TAG, "T1: Ton %u Hz %u ms gespielt", cmd.freq, cmd.ms); }
             else play_file(cmd.path);
         }
     }
@@ -219,8 +226,18 @@ esp_err_t audio_play_wav(const char *path)
     return xQueueSend(s_cmd_q, &c, 0) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
+void audio_set_mic_gain(float db)
+{
+    s_gain_db = db;
+    if (s_mic) {
+        int r = esp_codec_dev_set_in_gain(s_mic, db);
+        ESP_LOGI(TAG, "T1: Mic-Verstaerkung %.1f dB (%d)", db, r);
+    }
+}
+
 void audio_set_volume(int percent)
 {
+    ESP_LOGI(TAG, "T1: Lautstaerke %d %%", percent);
     s_volume = percent;
     if (s_spk) esp_codec_dev_set_out_vol(s_spk, percent);
 }
@@ -261,7 +278,7 @@ esp_err_t audio_init(void)
     };
     if (esp_codec_dev_open(s_spk, &fs) != ESP_CODEC_DEV_OK) return ESP_FAIL;
     if (esp_codec_dev_open(s_mic, &fs) != ESP_CODEC_DEV_OK) return ESP_FAIL;
-    esp_codec_dev_set_in_gain(s_mic, MIC_GAIN_DB);
+    esp_codec_dev_set_in_gain(s_mic, s_gain_db);
     esp_codec_dev_set_out_vol(s_spk, s_volume);
 
     xTaskCreatePinnedToCore(play_task, "play", 4096, NULL, 6, NULL, 1);

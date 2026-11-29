@@ -27,3 +27,5 @@ void      audio_beep(uint16_t freq_hz, uint16_t ms);
 /* WAV-Datei abspielen (nur Testzwecke). */
 esp_err_t audio_play_wav(const char *path);
 void      audio_set_volume(int percent);
+/* Mikrofonverstärkung des ES7210 in dB (0..37,5). */
+void      audio_set_mic_gain(float db);

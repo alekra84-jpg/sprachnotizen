@@ -26,3 +26,5 @@ uint32_t  axp2101_poll_key(void);
 esp_err_t axp2101_read_irq_raw(uint8_t out[3]);
 /* Ausschalten über die PMU (Notfall/unter 5 %). */
 void      axp2101_power_off(void);
+/* Schienen-Register ins Log schreiben (Diagnose). */
+void      axp2101_dump(void);

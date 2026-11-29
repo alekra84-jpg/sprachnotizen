@@ -23,7 +23,9 @@ static const char *TAG = "axp2101";
 #define REG_INTSTS2        0x49
 #define REG_INTSTS3        0x4A
 #define REG_BAT_DET_CTRL   0x68  /* bit0 Akkuerkennung */
-#define REG_LDO_ONOFF0     0x90  /* bit0 ALDO1 = Mikrofon-Versorgung */
+#define REG_LDO_ONOFF0     0x90  /* bit0 ALDO1 = Mikrofon-/Codec-Versorgung */
+#define REG_ALDO1_VOLT     0x92  /* (mV - 500) / 100 */
+#define REG_DCDC_ONOFF     0x80
 #define REG_BAT_PERCENT    0xA4
 
 /* XPowersLib: PKEY_POSITIVE = Bit 8 -> INTSTS2 Bit0, NEGATIVE Bit1, LONG Bit2, SHORT Bit3.
@@ -47,8 +49,18 @@ esp_err_t axp2101_init(void)
         return err;
     }
 
-    /* Mikrofon-Schiene ALDO1 einschalten – nur dieses Bit, die anderen LDOs bleiben unverändert. */
+    /* Mikrofon-Schiene ALDO1: wie im Waveshare-Board-Code erst auf 3,3 V stellen, dann einschalten.
+     * Nur dieses Bit ändern, die anderen LDOs bleiben unverändert. */
+    uint8_t ldo_on = 0, aldo1_v = 0, dcdc_on = 0;
+    i2c_dev_read_u8(s_dev, REG_LDO_ONOFF0, &ldo_on);
+    i2c_dev_read_u8(s_dev, REG_ALDO1_VOLT, &aldo1_v);
+    i2c_dev_read_u8(s_dev, REG_DCDC_ONOFF, &dcdc_on);
+    ESP_LOGI(TAG, "T1: PMU vorher: DCDC=0x%02x LDO=0x%02x ALDO1=%d mV", dcdc_on, ldo_on, 500 + (aldo1_v & 0x1F) * 100);
+    i2c_dev_write_u8(s_dev, REG_ALDO1_VOLT, (3300 - 500) / 100);
     i2c_dev_update_bits(s_dev, REG_LDO_ONOFF0, 0x01, 0x01);
+    i2c_dev_read_u8(s_dev, REG_LDO_ONOFF0, &ldo_on);
+    i2c_dev_read_u8(s_dev, REG_ALDO1_VOLT, &aldo1_v);
+    ESP_LOGI(TAG, "T1: PMU nachher: LDO=0x%02x ALDO1=%d mV", ldo_on, 500 + (aldo1_v & 0x1F) * 100);
     /* Messungen: Akku-Erkennung, ADC für VBAT/VBUS/VSYS, Fuel-Gauge */
     i2c_dev_update_bits(s_dev, REG_BAT_DET_CTRL, 0x01, 0x01);
     i2c_dev_update_bits(s_dev, REG_ADC_CTRL, 0x0D, 0x0D);
@@ -115,4 +127,13 @@ void axp2101_power_off(void)
 {
     ESP_LOGW(TAG, "Ausschalten über PMU");
     i2c_dev_update_bits(s_dev, REG_COMMON_CFG, 0x01, 0x01);
+}
+
+void axp2101_dump(void)
+{
+    uint8_t dcdc = 0, ldo = 0, v = 0;
+    i2c_dev_read_u8(s_dev, REG_DCDC_ONOFF, &dcdc);
+    i2c_dev_read_u8(s_dev, REG_LDO_ONOFF0, &ldo);
+    i2c_dev_read_u8(s_dev, REG_ALDO1_VOLT, &v);
+    ESP_LOGI(TAG, "T1: PMU DCDC=0x%02x LDO=0x%02x ALDO1=%d mV", dcdc, ldo, 500 + (v & 0x1F) * 100);
 }
