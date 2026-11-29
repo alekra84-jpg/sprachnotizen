@@ -61,4 +61,4 @@ Zum Schluss: `python serial_log.py -p COM5 --send status --send notes -t 3 -o lo
 | 10 | PWR doppelt / Abgleichen | ✓ Hinweis (Platzhalter bis Phase 3/6) |
 | 11 | Uhr beim Anheben/Drehen | ✓ 8 von 8 (81–109°), Drehungen bis 18° ignoriert |
 | – | Ruhezustand | ✓ ab 2b: keine Meldungen mehr in 100 s Ruhe (in 2.0 alle 0,57 s Selbstauslösung) |
-| 12 | Taschentest beim Gehen | offen – im Alltag beobachten (Log-Zeilen `BEWEGUNG … -> UHR` ohne Anschauen) |
+| 12 | Taschentest beim Gehen | ✓ ca. 2 min in der Hosentasche: keine Uhr, auch keine Sensor-Meldung (in Phase 7 bei der Strommessung prüfen) |
