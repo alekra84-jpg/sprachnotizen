@@ -24,6 +24,7 @@
 #include "driver/usb_serial_jtag_vfs.h"
 #include "lvgl.h"
 #include "bsp/esp-bsp.h"
+#include "esp_lv_adapter.h"
 
 #include "board_pins.h"
 #include "axp2101.h"
@@ -59,6 +60,13 @@ static const gpio_num_t s_probe_pins[PROBE_PIN_COUNT] = PROBE_PINS;
 static volatile uint32_t s_probe_edges[PROBE_PIN_COUNT];
 typedef struct { uint8_t idx; int64_t t_us; } edge_evt_t;
 static QueueHandle_t s_edge_q;
+
+/* ---------- LVGL-Sperre ----------
+ * ACHTUNG: bsp_display_lock() im Waveshare-BSP 2.0.1 gibt esp_err_t als bool zurück
+ * (Erfolg -> false, Fehler -> true). Deshalb direkt den Adapter verwenden.
+ * timeout_ms < 0 = unbegrenzt warten, 0 = nicht warten. */
+static inline bool ui_lock(int32_t timeout_ms) { return esp_lv_adapter_lock(timeout_ms) == ESP_OK; }
+static inline void ui_unlock(void) { esp_lv_adapter_unlock(); }
 
 /* ---------- Pin-Sonde ---------- */
 
@@ -396,7 +404,7 @@ static void console_task(void *arg)
                 ESP_LOGI(TAG, "T1: Zeit gesetzt auf %lld", t);
             } else if (strncmp(line, "imu", 3) == 0 && line[3] >= '0' && line[3] <= '2') {
                 imu_mode_t m = (imu_mode_t)(line[3] - '0');
-                if (bsp_display_lock(500)) { set_imu_mode(m); bsp_display_unlock(); }
+                if (ui_lock(500)) { set_imu_mode(m); ui_unlock(); }
             } else if (strncmp(line, "beep", 4) == 0) {
                 audio_beep(1000, 150);
             } else if (strncmp(line, "play", 4) == 0) {
@@ -448,13 +456,13 @@ void app_main(void)
     lv_indev_t *indev = bsp_display_get_input_dev();
     ESP_LOGI(TAG, "T1: Touch-Eingabegeraet %s", indev ? "angemeldet" : "FEHLT");
 
-    bsp_display_lock(0);
+    ui_lock(-1);
     ui_create();
     if (indev) {
         lv_indev_add_event_cb(indev, on_indev_event, LV_EVENT_PRESSED, NULL);
         lv_indev_add_event_cb(indev, on_indev_event, LV_EVENT_RELEASED, NULL);
     }
-    bsp_display_unlock();
+    ui_unlock();
     i2c_scan(); /* nach Display-Start: jetzt muss auch der Touch-Chip antworten */
 
     xTaskCreatePinnedToCore(key_task, "keys", 4096, NULL, 12, NULL, 0);
@@ -474,9 +482,9 @@ void app_main(void)
             S.rtc_irq_cnt++;
             ESP_LOGI(TAG, "T1: RTC Halbminuten-Interrupt");
         }
-        if (bsp_display_lock(100)) {
+        if (ui_lock(100)) {
             ui_update();
-            bsp_display_unlock();
+            ui_unlock();
         }
         vTaskDelay(pdMS_TO_TICKS(200));
     }

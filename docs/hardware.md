@@ -53,14 +53,22 @@ AXP2101 0x34 · PCF85063 0x51 · QMI8658 0x6B (oder 0x6A) · ES8311 0x18 · ES72
 - Key3: Aufnahme startet ca. 2 ms nach dem Druck, Schwelle 0,4 s greift
 - PWR: PMU meldet gedrückt / kurz / losgelassen, zwei Drücke im Abstand von 320 ms werden getrennt erkannt (Doppelklick möglich)
 - RTC: Zeit stellen und lange Dateinamen (`20261129_112225.wav`) funktionieren
-- RTC-Halbminuten-Interrupt kam im Test nicht (in ca. 90 s), wird nicht benötigt
+- **RTC INT = GPIO13** (Halbminuten-Interrupt exakt alle 30 s; Flag ist CTRL2 Bit 3 TF)
+- **IMU INT1 = GPIO17, INT2 = GPIO21** (Wake-on-Motion)
+- WoM mit 150 mg Schwelle löst beim Bewegen etwa alle 90 ms aus → Empfindlichkeit in Phase 2 abstimmen
+- Alle I2C-Chips antworten: 0x18, 0x34, 0x40, 0x51, 0x5a, 0x6b
+
+### BSP-Fehler: `bsp_display_lock()`
+
+Im Waveshare-BSP 2.0.1 gibt `bsp_display_lock()` den `esp_err_t` von `esp_lv_adapter_lock()` direkt als `bool`
+zurück: **Erfolg = false, Fehler = true**. Wer das Ergebnis prüft, gibt die Sperre nie frei und blockiert die
+LVGL-Task (Anzeige friert ein, Touch wird nicht mehr gelesen). Unsere Firmware nutzt deshalb
+`esp_lv_adapter_lock()` direkt (`ui_lock()` in `main.c`). Außerdem bedeutet Timeout 0 „nicht warten“, nicht „unbegrenzt“.
 
 ## Offen (klärt Phase 1 am Gerät)
 
 | Frage | Widersprüchliche Angaben | Test |
 |---|---|---|
-| IMU INT1 / INT2 | 17 / 21 (agenttouch, Schaltplan) oder INT1 = 13 (esp32-2.16) | WoM auf INT1, dann INT2 legen, Gerät bewegen, Flankenzähler ablesen |
-| RTC INT | 13 (agenttouch) | Halbminuten-Interrupt, Zähler steigt alle 30 s |
 | PMU IRQ | nirgends angegeben | PWR drücken, schauen, welcher GPIO zählt |
 
 Kandidaten in der Pin-Sonde: GPIO 13, 16, 17, 21, 47, 48 (Eingang mit Pull-up, fallende Flanken).

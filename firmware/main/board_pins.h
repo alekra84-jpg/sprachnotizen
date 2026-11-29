@@ -38,12 +38,12 @@
 #define PIN_SD_D0_MISO     GPIO_NUM_3
 #define PIN_SD_CS          GPIO_NUM_41  /* nur SPI-Modus */
 
-/*
- * Interrupt-Leitungen – UNSICHER, Quellen widersprechen sich:
- *   agenttouch (Schaltplan):  IMU INT1=17, INT2=21, RTC INT=13
- *   esp32-2.16 (CLAUDE.md):   IMU INT1=13
- *   PMU-IRQ:                  nirgends angegeben
- * Die Phase-1-Firmware zählt Flanken an allen Kandidaten und zeigt die Zuordnung an.
- */
+/* Interrupt-Leitungen – am Gerät bestätigt (Phase 1b, 29.11.2026) */
+#define PIN_RTC_INT        GPIO_NUM_13  /* PCF85063 INT, Open-Drain, low aktiv */
+#define PIN_IMU_INT1       GPIO_NUM_17  /* QMI8658 INT1 */
+#define PIN_IMU_INT2       GPIO_NUM_21  /* QMI8658 INT2 */
+/* PMU-IRQ (AXP2101): noch offen, Kandidat GPIO16 */
+
+/* Pin-Sonde für die Phase-1-Testfirmware */
 #define PROBE_PINS         { GPIO_NUM_13, GPIO_NUM_16, GPIO_NUM_17, GPIO_NUM_21, GPIO_NUM_47, GPIO_NUM_48 }
 #define PROBE_PIN_COUNT    6
