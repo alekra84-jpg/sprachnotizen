@@ -47,6 +47,14 @@ AXP2101 0x34 · PCF85063 0x51 · QMI8658 0x6B (oder 0x6A) · ES8311 0x18 · ES72
 3. **Mikrofon-Versorgung:** ES7210 und Mics hängen an der PMU-Schiene **ALDO1**. Die Firmware schaltet sie ein
    und ändert dabei nur dieses Bit.
 
+## Am Gerät bestätigt (Phase 1, 29.11.2026)
+
+- Gehäusetasten: **links = BOOT (GPIO0), Mitte = PWR (AXP2101), rechts = Key3 (GPIO18)**
+- Key3: Aufnahme startet ca. 2 ms nach dem Druck, Schwelle 0,4 s greift
+- PWR: PMU meldet gedrückt / kurz / losgelassen, zwei Drücke im Abstand von 320 ms werden getrennt erkannt (Doppelklick möglich)
+- RTC: Zeit stellen und lange Dateinamen (`20261129_112225.wav`) funktionieren
+- RTC-Halbminuten-Interrupt kam im Test nicht (in ca. 90 s), wird nicht benötigt
+
 ## Offen (klärt Phase 1 am Gerät)
 
 | Frage | Widersprüchliche Angaben | Test |
@@ -54,7 +62,6 @@ AXP2101 0x34 · PCF85063 0x51 · QMI8658 0x6B (oder 0x6A) · ES8311 0x18 · ES72
 | IMU INT1 / INT2 | 17 / 21 (agenttouch, Schaltplan) oder INT1 = 13 (esp32-2.16) | WoM auf INT1, dann INT2 legen, Gerät bewegen, Flankenzähler ablesen |
 | RTC INT | 13 (agenttouch) | Halbminuten-Interrupt, Zähler steigt alle 30 s |
 | PMU IRQ | nirgends angegeben | PWR drücken, schauen, welcher GPIO zählt |
-| Gehäusetasten | laut agenttouch: links BOOT, Mitte PWR, rechts Key3 | Tastentest |
 
 Kandidaten in der Pin-Sonde: GPIO 13, 16, 17, 21, 47, 48 (Eingang mit Pull-up, fallende Flanken).
 
