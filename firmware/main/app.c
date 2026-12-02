@@ -16,12 +16,14 @@
 #include "axp2101.h"
 #include "motion.h"
 #include "pairs.h"
+#include "power.h"
 
 static const char *TAG = "app";
 
 #define DISPLAY_TIMEOUT_MS   20000
 #define DOUBLE_PRESS_MS      500
 #define TICK_MS              200
+#define IDLE_TICK_MS         60000
 #define BRIGHT_NORMAL        80
 #define BRIGHT_CLOCK         35
 #define BATTERY_CHECK_MS     15000
@@ -63,18 +65,17 @@ static void set_disp(disp_t d)
     if (d == s_disp) return;
     ESP_LOGI(TAG, "T2: Anzeige %s -> %s", DISP_NAMES[s_disp], DISP_NAMES[d]);
     lv_indev_t *indev = bsp_display_get_input_dev();
+    /* Die Hardware (Panel, Touch, LVGL-Task) schaltet apply_display() nach dem Freigeben
+     * der LVGL-Sperre um – power_display() wartet auf den LVGL-Task. */
     switch (d) {
     case DISP_OFF:
-        bsp_display_brightness_set(0);
         if (indev) lv_indev_enable(indev, false);   /* Touch nur bei eingeschaltetem Display */
         motion_set_enabled(settings_get()->clock_on_motion);
         break;
     case DISP_CLOCK:
-        bsp_display_brightness_set(BRIGHT_CLOCK);
         if (indev) lv_indev_enable(indev, true);
         break;
     default:
-        bsp_display_brightness_set(BRIGHT_NORMAL);
         if (indev) lv_indev_enable(indev, true);
         motion_set_enabled(false);
         break;
@@ -360,15 +361,28 @@ static void tick(void)
     }
 }
 
+/* Display-Hardware passend zum Zustand schalten (ohne LVGL-Sperre aufrufen) */
+static void apply_display(void)
+{
+    switch (s_disp) {
+    case DISP_OFF:   power_display(false, 0); break;
+    case DISP_CLOCK: power_display(true, BRIGHT_CLOCK); break;
+    default:         power_display(true, BRIGHT_NORMAL); break;
+    }
+}
+
 static void app_task(void *arg)
 {
     app_event_t ev;
     for (;;) {
-        bool got = xQueueReceive(s_q, &ev, pdMS_TO_TICKS(TICK_MS)) == pdTRUE;
+        /* Display aus: nur noch einmal pro Minute aufwachen (Akku prüfen), sonst 5x pro Sekunde */
+        TickType_t wait = pdMS_TO_TICKS(s_disp == DISP_OFF ? IDLE_TICK_MS : TICK_MS);
+        bool got = xQueueReceive(s_q, &ev, wait) == pdTRUE;
         ui_lock(-1);
         if (got) handle(&ev);
         tick();
         ui_unlock();
+        apply_display();
     }
 }
 

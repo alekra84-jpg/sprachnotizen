@@ -137,3 +137,10 @@ void axp2101_dump(void)
     i2c_dev_read_u8(s_dev, REG_ALDO1_VOLT, &v);
     ESP_LOGI(TAG, "T1: PMU DCDC=0x%02x LDO=0x%02x ALDO1=%d mV", dcdc, ldo, 500 + (v & 0x1F) * 100);
 }
+
+void axp2101_clear_all_irq(void)
+{
+    i2c_dev_write_u8(s_dev, REG_INTSTS1, 0xFF);
+    i2c_dev_write_u8(s_dev, REG_INTSTS2, 0xFF);
+    i2c_dev_write_u8(s_dev, REG_INTSTS3, 0xFF);
+}

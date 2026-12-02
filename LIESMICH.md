@@ -44,7 +44,7 @@ Folgt in späteren Phasen: App installieren, Kopplung, erster Abgleich, Whisper-
 Die Firmware nutzt USB selbst (Log-Kanal + Abgleich). Flashen daher mit:
 
 ```bash
-python tools/flash.py release/sprachnotizen_phase3_merged.bin
+python tools/flash.py release/sprachnotizen_0.3.1_merged.bin
 ```
 
 Das Skript startet den Rekorder im Download-Modus neu und flasht dann. Notfall: BOOT halten, einstecken, loslassen.

@@ -1,10 +1,9 @@
 ## Abhängigkeiten aus der Espressif-Komponentenregistry (werden beim ersten Build geladen)
 dependencies:
   idf: '>=5.5.0'
-  # Board-Support-Package von Waveshare: Display CO5300, Touch CST9217, ES8311/ES7210, SDMMC
-  waveshare/esp32_s3_touch_amoled_2_16:
-    version: ^2.0.1
+  # Board-Support-Package: eigene Kopie unter components/bsp_amoled216 (siehe SPRACHNOTIZEN.md);
+  # deren Abhängigkeiten (Display CO5300, Touch CST9217, Codecs, LVGL-Adapter) stehen dort.
   lvgl/lvgl:
     version: ~9.6.0     # feste Nebenversion, damit API-Änderungen nicht überraschen
     public: true
-  espressif/esp_tinyusb: '*'
+  espressif/esp_tinyusb: '^3.0.1'

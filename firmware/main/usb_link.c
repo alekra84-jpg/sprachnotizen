@@ -16,6 +16,7 @@
 #include "core/sync_session.h"
 #include "sync_device.h"
 #include "app.h"
+#include "power.h"
 
 static const char *TAG = "usb";
 
@@ -100,15 +101,17 @@ static void vendor_task(void *arg)
     bool mounted_prev = false;
 
     for (;;) {
-        bool mounted = tud_vendor_mounted();
+        bool mounted = tud_mounted() && !tud_suspended();
         if (mounted != mounted_prev) {
-            ESP_LOGI(TAG, "T3: USB-Abgleichkanal %s", mounted ? "verbunden" : "getrennt");
+            ESP_LOGI(TAG, "T3: USB %s", mounted ? "verbunden" : "getrennt");
             if (!mounted) session_reset("USB getrennt");
             s_connected = mounted;
             mounted_prev = mounted;
+            /* Mit Kabel lädt der Akku ohnehin: wach bleiben, damit USB und Abgleich flüssig laufen */
+            power_keep_awake(WAKE_USB, mounted);
             if (mounted) app_post(EV_SYNC_STATE, SYNC_UI_USB_ATTACHED);
         }
-        if (!mounted) { vTaskDelay(pdMS_TO_TICKS(100)); continue; }
+        if (!mounted) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
 
         uint32_t n = tud_vendor_available() ? tud_vendor_read(chunk, sizeof(chunk)) : 0;
         if (n == 0) {
@@ -145,7 +148,8 @@ esp_err_t usb_link_start(void)
     sync_session_init(&s_sess, &s_ops, s_tx_buf, SYNC_TX_CAP);
     sp_parser_init(&s_parser, s_rx_buf, SP_HDR_LEN + SP_MAX_PAYLOAD + SP_CRC_LEN);
 
-    const tinyusb_config_t cfg = TINYUSB_DEFAULT_CONFIG();
+    tinyusb_config_t cfg = TINYUSB_DEFAULT_CONFIG();
+    cfg.pm_lock_enable = true;   /* bei aktivem Bus kein Leichtschlaf, im Suspend schon */
     esp_err_t err = tinyusb_driver_install(&cfg);
     if (err != ESP_OK) return err;
 

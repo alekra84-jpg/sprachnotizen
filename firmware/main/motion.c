@@ -7,6 +7,7 @@
 #include "board_pins.h"
 #include "qmi8658.h"
 #include "app.h"
+#include "power.h"
 
 static const char *TAG = "motion";
 
@@ -26,11 +27,11 @@ static vec3_t s_ref;
 static uint32_t s_false_streak, s_false_total, s_spurious;
 static bool s_has_ref;
 
-static void IRAM_ATTR wom_isr(void *arg)
+/* WoM wechselt den INT-Pegel bei jedem Ereignis: auf den jeweils anderen Pegel warten.
+ * Als Pegel-Interrupt weckt das auch aus dem Leichtschlaf. */
+static void rearm_pin(void)
 {
-    BaseType_t hp = pdFALSE;
-    vTaskNotifyGiveFromISR(s_task, &hp);
-    if (hp) portYIELD_FROM_ISR();
+    power_wake_rearm(PIN_IMU_INT1, !gpio_get_level(PIN_IMU_INT1), xTaskGetCurrentTaskHandle());
 }
 
 static void arm_wom(void)
@@ -42,6 +43,7 @@ static void arm_wom(void)
     vTaskDelay(pdMS_TO_TICKS(ARM_SETTLE_MS));
     qmi8658_wom_triggered();
     ulTaskNotifyTake(pdTRUE, 0);
+    rearm_pin();
 }
 
 /* Misst Fenster, bis das Gerät ruhig ist. true = ruhig, Ergebnis in *out */
@@ -79,8 +81,10 @@ static void motion_task(void *arg)
         if (!qmi8658_wom_triggered()) {
             /* Pegelwechsel ohne gesetztes WoM-Flag: kein echtes Ereignis */
             s_spurious++;
+            rearm_pin();
             continue;
         }
+        power_count_wake(PIN_IMU_INT1);
 
         bool still = measure_until_still(&w);
         float angle = 0;
@@ -103,17 +107,9 @@ static void motion_task(void *arg)
 
 esp_err_t motion_start(void)
 {
-    gpio_config_t c = {
-        .pin_bit_mask = 1ULL << PIN_IMU_INT1,
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE,
-        .intr_type = GPIO_INTR_ANYEDGE,   /* WoM wechselt den Pegel bei jedem Ereignis */
-    };
-    gpio_config(&c);
-    esp_err_t err = gpio_install_isr_service(0);
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
-    if (xTaskCreate(motion_task, "motion", 4096, NULL, 5, &s_task) != pdPASS) return ESP_FAIL;
-    return gpio_isr_handler_add(PIN_IMU_INT1, wom_isr, NULL);
+    esp_err_t err = power_wake_pin(PIN_IMU_INT1, true);
+    if (err != ESP_OK) return err;
+    return xTaskCreate(motion_task, "motion", 4096, NULL, 5, &s_task) == pdPASS ? ESP_OK : ESP_FAIL;
 }
 
 void motion_set_sensitivity(motion_sens_t sens)

@@ -34,6 +34,32 @@ static int64_t s_t_press;
 static int s_volume = 80;
 static float s_gain_db = 36.0f;   /* Phase 1: bei 30 dB nur ca. 5 % Pegel */
 
+static bool s_open;
+#define IDLE_CLOSE_MS 3000
+
+/* Codecs + Verstärker einschalten (Aufruf mit s_lock). Ca. 30–60 ms. */
+static esp_err_t codecs_open(void)
+{
+    if (s_open) return ESP_OK;
+    esp_codec_dev_sample_info_t fs = { .sample_rate = SAMPLE_RATE, .channel = 2, .bits_per_sample = 16 };
+    if (esp_codec_dev_open(s_spk, &fs) != ESP_CODEC_DEV_OK) return ESP_FAIL;
+    if (esp_codec_dev_open(s_mic, &fs) != ESP_CODEC_DEV_OK) { esp_codec_dev_close(s_spk); return ESP_FAIL; }
+    esp_codec_dev_set_in_gain(s_mic, s_gain_db);
+    esp_codec_dev_set_out_vol(s_spk, s_volume);
+    s_open = true;
+    return ESP_OK;
+}
+
+/* Codecs + Verstärker aus (Stromsparen). Aufruf mit s_lock. */
+static void codecs_close(void)
+{
+    if (!s_open || s_info.recording) return;
+    esp_codec_dev_close(s_mic);
+    esp_codec_dev_close(s_spk);   /* schaltet auch den Verstärker (GPIO46) ab */
+    s_open = false;
+    ESP_LOGI(TAG, "Audio aus (Stromsparen)");
+}
+
 typedef enum { CMD_BEEP, CMD_PLAY } cmd_type_t;
 typedef struct { cmd_type_t type; uint16_t freq, ms; char path[64]; } audio_cmd_t;
 static QueueHandle_t s_cmd_q;
@@ -90,6 +116,11 @@ esp_err_t audio_rec_start(const char *path, int64_t t_press_us)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (s_info.recording) { xSemaphoreGive(s_lock); return ESP_ERR_INVALID_STATE; }
+    if (codecs_open() != ESP_OK) {
+        ESP_LOGE(TAG, "Codecs lassen sich nicht einschalten");
+        xSemaphoreGive(s_lock);
+        return ESP_FAIL;
+    }
     s_file = fopen(path, "wb");
     if (!s_file) {
         ESP_LOGE(TAG, "Kann %s nicht anlegen", path);
@@ -206,9 +237,18 @@ static void play_task(void *arg)
 {
     audio_cmd_t cmd;
     for (;;) {
-        if (xQueueReceive(s_cmd_q, &cmd, portMAX_DELAY)) {
-            if (cmd.type == CMD_BEEP) { play_tone(cmd.freq, cmd.ms); ESP_LOGI(TAG, "T1: Ton %u Hz %u ms gespielt", cmd.freq, cmd.ms); }
+        if (xQueueReceive(s_cmd_q, &cmd, pdMS_TO_TICKS(IDLE_CLOSE_MS))) {
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            esp_err_t err = codecs_open();
+            xSemaphoreGive(s_lock);
+            if (err != ESP_OK) continue;
+            if (cmd.type == CMD_BEEP) play_tone(cmd.freq, cmd.ms);
             else play_file(cmd.path);
+        } else {
+            /* 3 s nichts zu tun: Codecs abschalten (nicht während einer Aufnahme) */
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            codecs_close();
+            xSemaphoreGive(s_lock);
         }
     }
 }
@@ -230,7 +270,7 @@ void audio_set_mic_gain(float db)
 {
     s_gain_db = db;
     if (s_mic) {
-        int r = esp_codec_dev_set_in_gain(s_mic, db);
+        int r = s_open ? esp_codec_dev_set_in_gain(s_mic, db) : 0;
         ESP_LOGI(TAG, "T1: Mic-Verstaerkung %.1f dB (%d)", db, r);
     }
 }
@@ -239,7 +279,7 @@ void audio_set_volume(int percent)
 {
     ESP_LOGI(TAG, "T1: Lautstaerke %d %%", percent);
     s_volume = percent;
-    if (s_spk) esp_codec_dev_set_out_vol(s_spk, percent);
+    if (s_spk && s_open) esp_codec_dev_set_out_vol(s_spk, percent);
 }
 
 /* ---------- Init ---------- */
@@ -276,10 +316,7 @@ esp_err_t audio_init(void)
         .channel = 2,
         .bits_per_sample = 16,
     };
-    if (esp_codec_dev_open(s_spk, &fs) != ESP_CODEC_DEV_OK) return ESP_FAIL;
-    if (esp_codec_dev_open(s_mic, &fs) != ESP_CODEC_DEV_OK) return ESP_FAIL;
-    esp_codec_dev_set_in_gain(s_mic, s_gain_db);
-    esp_codec_dev_set_out_vol(s_spk, s_volume);
+    (void)fs;   /* Codecs werden erst bei Bedarf geöffnet (codecs_open) */
 
     xTaskCreatePinnedToCore(play_task, "play", 4096, NULL, 6, NULL, 1);
     ESP_LOGI(TAG, "Audio bereit (16 kHz, 2 Mics)");

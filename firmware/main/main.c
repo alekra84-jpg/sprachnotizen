@@ -1,6 +1,7 @@
 /*
  * Sprachnotizen – Rekorder-Firmware
  *
+ * Stromsparen (Teil von Phase 7, vorgezogen): Leichtschlaf, Display/Touch/Audio nur bei Bedarf.
  * Phase 3: USB-Abgleich mit der App (Kopplung, Anmeldung, Audio holen), Profiltrennung.
  * Phase 2: Aufnahme + Oberfläche, Profile Arbeit/Privat mit Farbschema, Notizenliste nach Tagen,
  * Vollansicht, Profilauswahl über die Statusleiste, Menü, Standby-Uhr bei Bewegung.
@@ -29,6 +30,8 @@
 #include "app.h"
 #include "pairs.h"
 #include "usb_link.h"
+#include "power.h"
+#include "tusb.h"
 #include "ui/ui.h"
 
 static const char *TAG = "main";
@@ -40,6 +43,8 @@ static void console_task(void *arg)
     setvbuf(stdin, NULL, _IONBF, 0);
     char line[64];
     for (;;) {
+        /* Ohne verbundenes Terminal selten nachsehen (Stromsparen) */
+        if (!tud_cdc_connected()) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
         if (!fgets(line, sizeof(line), stdin)) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
         long long t;
         if (sscanf(line, "settime %lld", &t) == 1 && t > 1700000000LL) {
@@ -52,6 +57,9 @@ static void console_task(void *arg)
                      st->active_profile, (unsigned)notes_count(), (unsigned)notes_pending_count(-1),
                      (unsigned)notes_unread_count(-1), st->show_both, st->beep, st->clock_on_motion,
                      st->clock_secs, st->motion_sens);
+        } else if (strncmp(line, "power", 5) == 0) {
+            power_dump();
+            power_log_now("befehl");
         } else if (strncmp(line, "pmu", 3) == 0) {
             axp2101_dump();
         } else if (strncmp(line, "gain ", 5) == 0) {
@@ -76,6 +84,7 @@ void app_main(void)
     tzset();
 
     /* USB zuerst: Log-Kanal steht damit früh bereit, Flashen über USB bleibt möglich */
+    power_init();                                   /* Taktung + Leichtschlaf; hält wach, bis das Display aus ist */
     settings_init();                                /* initialisiert auch NVS */
     pairs_init();
     esp_err_t usb_err = usb_link_start();
