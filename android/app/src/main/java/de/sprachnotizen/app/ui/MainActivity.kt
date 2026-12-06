@@ -47,6 +47,8 @@ import de.sprachnotizen.app.sync.SyncState
 import de.sprachnotizen.app.data.NoteStatus
 import de.sprachnotizen.app.transcribe.TranscribeState
 import de.sprachnotizen.app.transcribe.Transcription
+import de.sprachnotizen.app.transcribe.Categorizer
+import de.sprachnotizen.app.data.NoteFilter
 import de.sprachnotizen.app.whisper.ModelStore
 import de.sprachnotizen.app.whisper.SpeedTest
 import de.sprachnotizen.app.usb.UsbTransport
@@ -235,6 +237,10 @@ class MainActivity : ComponentActivity() {
         val tr by TranscribeState.ui.collectAsState()
         LaunchedEffect(sync.revision, tr.revision) { notes = db.all(profile) }
         var toDelete by remember { mutableStateOf<Note?>(null) }
+        var toEdit by remember { mutableStateOf<Note?>(null) }
+        var category by remember { mutableStateOf<String?>(null) }
+        var query by remember { mutableStateOf("") }
+        val shown = remember(notes, category, query) { NoteFilter.apply(notes, category, query) }
         val now = System.currentTimeMillis() / 1000
 
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -249,6 +255,25 @@ class MainActivity : ComponentActivity() {
 
             if (sync.message.isNotEmpty() || sync.running) SyncCard(sync.message, sync.running, sync.done, sync.total, sync.error, accent)
 
+            if (notes.isNotEmpty()) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text("Suchen …") },
+                    trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("✕", color = DIM) } },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+                    for (c in listOf<String?>(null) + Categorizer.ALL) {
+                        FilterChip(
+                            selected = category == c, onClick = { category = c },
+                            label = { Text(c ?: "Alle") },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accent, selectedLabelColor = Color.White),
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                    }
+                }
+                if (shown.isEmpty()) Text("Keine passenden Notizen.", color = DIM, fontSize = 17.sp, modifier = Modifier.padding(top = 16.dp))
+            }
             if (notes.isEmpty()) {
                 Text(
                     "Noch keine Notizen.\n\nRekorder per USB-C anstecken – die App holt die Aufnahmen automatisch.",
@@ -258,7 +283,7 @@ class MainActivity : ComponentActivity() {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                 var lastDay: Any? = null
                 val rows = ArrayList<Pair<String?, Note>>()
-                for (n in notes) {
+                for (n in shown) {
                     val d = DayGroup.day(n.created)
                     rows += (if (d != lastDay) DayGroup.label(n.created, now) else null) to n
                     lastDay = d
@@ -266,10 +291,18 @@ class MainActivity : ComponentActivity() {
                 items(rows, key = { it.second.id }) { (header, n) ->
                     Column {
                         if (header != null) Text(header, color = accent, fontSize = 17.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-                        NoteCard(n, accent, onLongPress = { toDelete = n })
+                        NoteCard(n, accent, onOpen = { toEdit = n }, onLongPress = { toDelete = n })
                     }
                 }
             }
+        }
+
+        toEdit?.let { n ->
+            EditDialog(n, accent, onDismiss = { toEdit = null }, onSave = { text, cat ->
+                db.edit(n.id, text, cat)
+                notes = db.all(profile)
+                toEdit = null
+            }, onDelete = { toEdit = null; toDelete = n })
         }
 
         toDelete?.let { n ->
@@ -491,14 +524,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Text und Kategorie bearbeiten. Änderungen gehen beim nächsten Abgleich zum Rekorder (Phase 5). */
     @Composable
-    private fun NoteCard(n: Note, accent: Color, onLongPress: () -> Unit) {
+    private fun EditDialog(n: Note, accent: Color, onDismiss: () -> Unit, onSave: (String, String) -> Unit, onDelete: () -> Unit) {
+        var text by remember(n.id) { mutableStateOf(n.text) }
+        var cat by remember(n.id) { mutableStateOf(n.category.ifEmpty { Categorizer.OTHER }) }
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("${DayGroup.time(n.created)} · ${DayGroup.duration(n.durationMs)}") },
+            text = {
+                Column {
+                    OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp)) {
+                        for (c in Categorizer.ALL) FilterChip(
+                            selected = cat == c, onClick = { cat = c }, label = { Text(c) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accent, selectedLabelColor = Color.White),
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                    }
+                    TextButton(onClick = onDelete) { Text("Aufnahme löschen …", color = Color(0xFFFF6B6B)) }
+                }
+            },
+            confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim(), cat) }) { Text("Speichern", color = accent) } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
+        )
+    }
+
+    @Composable
+    private fun NoteCard(n: Note, accent: Color, onOpen: () -> Unit, onLongPress: () -> Unit) {
         val hasAudio = n.audioPath != null
         val current = playingId == n.id
         Column(
             Modifier.fillMaxWidth().background(CARD, RoundedCornerShape(18.dp))
                 .combinedClickable(
-                    onClick = { if (hasAudio) togglePlay(n) },
+                    // Antippen: Text bearbeiten (sobald einer da ist), sonst abspielen. Wiedergabe über den runden Knopf.
+                    onClick = { if (NoteStatus.hasText(n.status)) onOpen() else if (hasAudio) togglePlay(n) },
                     onLongClick = onLongPress,
                     onLongClickLabel = "Löschen",
                 ).padding(14.dp)

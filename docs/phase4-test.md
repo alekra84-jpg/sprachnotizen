@@ -91,3 +91,14 @@ Bearbeiten/Filter/Suche in der Liste, Test mit beiden Handys und je 10 echten No
 
 Am Gerät ✓ (Privathandy): small 0,81× Echtzeit (4 Threads), base 0,25× (5 Threads); base gelöscht und
 neu geladen, Prüfsumme ok.
+
+## Liste: Suche, Filter, Bearbeiten – 06.12.2026 (App 0.4.4)
+
+- Suche über der Liste (Groß/klein egal, alle Wörter müssen vorkommen), Filter-Chips je Kategorie.
+- Antippen einer Notiz mit Text: Text und Kategorie bearbeiten, löschen. Wiedergabe nur noch über ▶.
+- Datenbank v3: Spalte `edited` – bereits zurückgesendete Notizen werden für `PUT_UPDATE` (Phase 5) vorgemerkt;
+  noch nicht gesendete gehen mit `PUT_TEXT` in neuer Fassung.
+
+Am Gerät ✓ (Privathandy): Suche, Filter, Bearbeiten, Wiedergabe.
+
+Offen in Phase 4: Test mit dem Arbeitshandy und je 10 echten Notizen auf beiden Handys, Ergebnisse in LIESMICH.md.

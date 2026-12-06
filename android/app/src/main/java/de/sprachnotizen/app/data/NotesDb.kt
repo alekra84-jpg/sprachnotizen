@@ -37,7 +37,7 @@ data class Note(
     val computeMs: Long = 0,    // reine Whisper-Rechenzeit
 )
 
-class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 2) {
+class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -46,7 +46,8 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
                 profile TEXT NOT NULL, status TEXT NOT NULL, category TEXT NOT NULL DEFAULT '',
                 text TEXT NOT NULL DEFAULT '', source TEXT NOT NULL, audio_path TEXT,
                 read INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL,
-                error TEXT NOT NULL DEFAULT '', compute_ms INTEGER NOT NULL DEFAULT 0)"""
+                error TEXT NOT NULL DEFAULT '', compute_ms INTEGER NOT NULL DEFAULT 0,
+                edited INTEGER NOT NULL DEFAULT 0)"""
         )
         db.execSQL("CREATE INDEX notes_created ON notes(created DESC)")
     }
@@ -58,6 +59,10 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
             db.execSQL("ALTER TABLE notes ADD COLUMN compute_ms INTEGER NOT NULL DEFAULT 0")
             db.execSQL("UPDATE notes SET status = '${NoteStatus.WAITING}' WHERE status IN ('audio', 'transcribing')")
             db.execSQL("UPDATE notes SET status = '${NoteStatus.DONE}' WHERE status = 'done'")
+        }
+        if (oldVersion < 3) {
+            // Am Handy bearbeitet, Änderung muss noch zum Rekorder (PUT_UPDATE, Phase 5)
+            db.execSQL("ALTER TABLE notes ADD COLUMN edited INTEGER NOT NULL DEFAULT 0")
         }
     }
 
@@ -119,6 +124,15 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
         }
         return n
     }
+
+    /**
+     * Text/Kategorie am Handy geändert. Noch nicht gesendete Texte gehen mit PUT_TEXT in neuer Fassung;
+     * schon gesendete werden für PUT_UPDATE (Phase 5) vorgemerkt.
+     */
+    fun edit(id: String, text: String, category: String) = update(id, ContentValues().apply {
+        put("text", text); put("category", category)
+        if (this@NotesDb.get(id)?.status == NoteStatus.SENT) put("edited", 1)
+    })
 
     /** Nach Absturz/Neustart: halb bearbeitete Notizen wieder einreihen. */
     fun resetWorking() = writableDatabase.execSQL(

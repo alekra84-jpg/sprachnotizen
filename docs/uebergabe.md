@@ -12,7 +12,7 @@ offline, vor jeder Werkzeug-Installation und vor dem Flashen fragen.
 | 2 Aufnahme + Oberfläche, Profile, Standby-Uhr | ✓ am Gerät getestet | `docs/phase2-test.md` |
 | 3 USB-Protokoll, Kopplung, Android-App (nur Audio holen) | ✓ mit Privathandy getestet (06.12.), Abbruch bei langer Aufnahme offen | `docs/phase3-test.md`, `docs/protocol.md` |
 | 7 (vorgezogen) Stromsparen, Firmware 0.3.8 | Aufwachen ✓ am Gerät getestet (06.12.), **Laufzeit noch nicht gemessen** | `docs/laufzeit.md` |
-| 4 Whisper | in Arbeit: Schritte 1–6 ✓ (App 0.4.3), offen: Liste bearbeiten/filtern/suchen, Test beide Handys | `docs/phase4-test.md` |
+| 4 Whisper | fast fertig (App 0.4.4): Schritte 1–6 und Liste ✓, offen: Test mit Arbeitshandy und je 10 echten Notizen | `docs/phase4-test.md` |
 | 5 Texte zurück, 6 BLE | offen | |
 
 Firmware 0.3.0 hielt im Ruhezustand nur ca. 14 h (~70 mA). 0.3.1 soll das beheben (Leichtschlaf,
