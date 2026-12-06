@@ -2,6 +2,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 #include "esp_err.h"
 
 typedef struct {
@@ -30,3 +31,5 @@ void      axp2101_power_off(void);
 void      axp2101_dump(void);
 /* Alle IRQ-Statusflags löschen (IRQ-Leitung freigeben). */
 void      axp2101_clear_all_irq(void);
+/* Diagnose: beliebige Register lesen */
+esp_err_t axp2101_read_regs(uint8_t reg, uint8_t *out, size_t len);

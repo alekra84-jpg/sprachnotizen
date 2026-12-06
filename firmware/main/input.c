@@ -48,16 +48,39 @@ static void input_task(void *arg)
     bool key_prev = false, confirmed = false;
     int64_t down_us = 0;
 
+    bool pmu_stuck = false;            /* PMU hält die IRQ-Leitung low, ohne dass ein IRQ ansteht */
+
     for (;;) {
         /* ---- schlafen, bis Taste oder PMU die Leitung auf low zieht ---- */
-        if (!key_prev && gpio_get_level(PIN_KEY_REC) == 1 && service_pmu()) {
+        if (!key_prev && gpio_get_level(PIN_KEY_REC) == 1) {
+            bool pmu_free = service_pmu();
+            if (pmu_free != !pmu_stuck) {
+                pmu_stuck = !pmu_free;
+                if (pmu_stuck) {
+                    uint8_t sts[3] = {0}, en[3] = {0}, st[2] = {0};
+                    esp_err_t e1 = axp2101_read_irq_raw(sts);
+                    esp_err_t e2 = axp2101_read_regs(0x40, en, 3);
+                    esp_err_t e3 = axp2101_read_regs(0x00, st, 2);
+                    ESP_LOGW(TAG, "T7: PMU-Leitung bleibt low – IRQ %02x %02x %02x (%s), EN %02x %02x %02x (%s), "
+                             "STATUS %02x %02x (%s). Weiter mit Abfrage alle 250 ms.",
+                             sts[0], sts[1], sts[2], esp_err_to_name(e1), en[0], en[1], en[2], esp_err_to_name(e2),
+                             st[0], st[1], esp_err_to_name(e3));
+                } else {
+                    ESP_LOGI(TAG, "T7: PMU-Leitung wieder frei");
+                }
+            }
             power_wake_rearm(PIN_KEY_REC, 0, self);
-            power_wake_rearm(PIN_PMU_IRQ, 0, self);
-            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            if (!pmu_stuck) power_wake_rearm(PIN_PMU_IRQ, 0, self);
+            /* Hängt die PMU-Leitung, weckt nur Key3; PWR wird dann alle 250 ms per I2C abgefragt
+             * (dazwischen darf der Chip schlafen) statt wie bisher alle 10 ms. */
+            uint32_t woke = ulTaskNotifyTake(pdTRUE, pmu_stuck ? pdMS_TO_TICKS(250) : portMAX_DELAY);
             gpio_intr_disable(PIN_KEY_REC);
             gpio_intr_disable(PIN_PMU_IRQ);
-            if (gpio_get_level(PIN_KEY_REC) == 0) power_count_wake(PIN_KEY_REC);
-            if (gpio_get_level(PIN_PMU_IRQ) == 0) power_count_wake(PIN_PMU_IRQ);
+            if (!woke) continue;           /* nur Zeitablauf: PMU erneut abfragen */
+            int k = gpio_get_level(PIN_KEY_REC), p = gpio_get_level(PIN_PMU_IRQ);
+            if (k == 0) power_count_wake(PIN_KEY_REC);
+            if (p == 0 && !pmu_stuck) power_count_wake(PIN_PMU_IRQ);
+            ESP_LOGD(TAG, "Eingabe geweckt: Taste=%s PMU=%s", k ? "oben" : "GEDRUECKT", p ? "frei" : "LOW");
         }
 
         /* ---- aktiv: alle 10 ms abfragen, solange etwas passiert ---- */

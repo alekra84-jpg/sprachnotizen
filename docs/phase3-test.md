@@ -90,3 +90,20 @@ Laut Nutzer alle Tests in Ordnung. Aus Handy-Log und App-Daten nachvollzogen:
 - **Wiedergabe in der App:** ▶/⏸-Knopf je Aufnahme, Fortschrittsbalken zum Spulen, Zeit „0:12 / 0:58“,
   pausiert im Hintergrund. ✓ am Handy geprüft.
 - Löschen am Rekorder (0.3.5) ✓ am Gerät bestätigt.
+
+## Firmware 0.3.6 / 0.3.7 – 06.12.2026 spät
+
+- **Profil/Kopplung nach dem Flashen weg:** lag nicht an der Firmware, sondern daran, dass das Abbild die
+  NVS-Partition mit 0xFF überschrieb. `tools/flash.py` spart 0x9000–0xFFFF jetzt aus. ✓ (Profil 2 und
+  Kopplung blieben bei 0.3.6 und 0.3.7 erhalten)
+- **Knacken beim Loslassen von Key3:** die letzten 50 ms jeder Aufnahme werden abgeschnitten (`audio.c`,
+  `TRIM_END_MS`). ✓ angehört, Knacken weg.
+- **Eingabe schlief nie (Key3-Weckzähler 0):** die PMU-IRQ-Leitung GPIO16 bleibt low, obwohl INTSTS1–3 = 00
+  lesen; die Eingabe fragte deshalb alle 10 ms ab. 0.3.7: hängt die Leitung, weckt nur Key3, PWR wird alle
+  250 ms per I2C abgefragt. ✓ PWR schaltet das Display weiter zuverlässig. Ursache der hängenden Leitung offen.
+- **USB nach Umstecken nicht erkannt (Rechner und Handy, half nur Neustart):** Abziehen sieht für den
+  Rekorder wie USB-Suspend aus, er schläft danach; der ESP32-S3 kann aus dem Leichtschlaf nicht über USB
+  geweckt werden und verpasst die Anmeldung. 0.3.7 fragt VBUS bei der PMU ab, bleibt bei eingestecktem
+  Kabel wach, meldet sich neu an (Wiederholung alle 8 s, mit Netzteil nach 30 s wieder Schlaf).
+  ✓ Handy verbindet ohne Neustart – sobald das Handy entsperrt ist (Android gibt USB erst dann frei).
+

@@ -11,7 +11,7 @@ offline, vor jeder Werkzeug-Installation und vor dem Flashen fragen.
 | 1 Inbetriebnahme | ✓ am Gerät getestet | `docs/phase1-test.md`, `docs/hardware.md` |
 | 2 Aufnahme + Oberfläche, Profile, Standby-Uhr | ✓ am Gerät getestet | `docs/phase2-test.md` |
 | 3 USB-Protokoll, Kopplung, Android-App (nur Audio holen) | ✓ mit Privathandy getestet (06.12.), Abbruch bei langer Aufnahme offen | `docs/phase3-test.md`, `docs/protocol.md` |
-| 7 (vorgezogen) Stromsparen, Firmware 0.3.5 | Aufwachen ✓ am Gerät getestet (06.12.), **Laufzeit noch nicht gemessen** | `docs/laufzeit.md` |
+| 7 (vorgezogen) Stromsparen, Firmware 0.3.7 | Aufwachen ✓ am Gerät getestet (06.12.), **Laufzeit noch nicht gemessen** | `docs/laufzeit.md` |
 | 4 Whisper, 5 Texte zurück, 6 BLE | offen | |
 
 Firmware 0.3.0 hielt im Ruhezustand nur ca. 14 h (~70 mA). 0.3.1 soll das beheben (Leichtschlaf,
@@ -22,8 +22,11 @@ seriell `power`.
 
 1. ~~Firmware 0.3.1 flashen und Aufwachen prüfen~~ erledigt 06.12.: PWR, Key3, Anheben wecken mit und
    ohne Kabel. 0.3.2/0.3.3 beheben unvollständiges Bild und grünes Aufblitzen (Panel-Tiefschlaf). Offen
-   aus dem Test (`docs/laufzeit.md`): Key3-Weckzähler blieb 0; viele IMU-Weckungen; Profil nach Neustart
-   auf 1 statt 2; Vollständigkeit der Aufnahmen erst mit der App prüfbar.
+   aus dem Test (`docs/laufzeit.md`): viele IMU-Weckungen (Auswertung nach der Akkumessung).
+   Erledigt mit 0.3.6/0.3.7 (siehe `docs/phase3-test.md`): Profil nach Flashen weg (lag an `flash.py`),
+   Knacken beim Loslassen von Key3, Key3-Weckzähler 0 (PMU-Leitung hängt), USB-Anmeldung nach Umstecken.
+   **Noch offen:** warum die PMU-IRQ-Leitung (GPIO16) dauerhaft low bleibt, obwohl INTSTS1–3 = 0 sind.
+   Die Firmware umgeht es (Abfrage alle 250 ms) und schreibt die Register beim Hängen ins Log.
 2. Akkulaufzeit messen (`docs/laufzeit.md`, Messung 2 eintragen).
 3. ~~Phase-3-Testliste mit dem Privathandy~~ erledigt 06.12. (`docs/phase3-test.md`). Offen: Test 9 mit 1-min-Aufnahme,
    Arbeitshandy. Einschaltknacken + Piep in der Aufnahme mit 0.3.4 behoben.
@@ -41,7 +44,9 @@ seriell `power`.
 - **USB ab Firmware 0.3.0 = TinyUSB** (VID 0x303A, PID 0x4021: CDC „Sprachnotizen Log“ + Vendor-Bulk).
   Flashen mit `python tools/flash.py <image>` (1200-Baud-Trick → Download-Modus als USB-Serial-JTAG,
   PID 0x1001, andere COM-Nummer). Release-Abbild: `cd firmware/build && python -m esptool --chip esp32s3 merge-bin -o <name>_merged.bin @flash_args`.
-  Log-Port war am PC COM6, Download-Modus COM5.
+  Log-Port war am PC COM6, Download-Modus COM5. **`flash.py` lässt NVS + phy_init (0x9000–0xFFFF) stehen**
+  (Profil, Einstellungen, Kopplungen bleiben); `--alles` überschreibt auch diese. Ein laufendes
+  `serial_log.py` belegt den Port – vorher beenden, sonst erscheint der Download-Modus nicht.
   Notfall: BOOT halten, einstecken, loslassen.
 - Werksfirmware-Sicherung liegt beim Nutzer: `C:\Users\TestM\werksfirmware_backup.bin` (16 MB).
 - Pins (am Gerät bestätigt): Key3 GPIO18, PWR nur über AXP2101 (IRQ GPIO16), IMU INT1/2 GPIO17/21,

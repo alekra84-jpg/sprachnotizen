@@ -17,11 +17,14 @@
 #include "sync_device.h"
 #include "app.h"
 #include "power.h"
+#include "axp2101.h"
 
 static const char *TAG = "usb";
 
 #define IDLE_RESET_US   (60LL * 1000 * 1000)   /* ohne Verkehr: Sitzung zurücksetzen */
 #define RX_CHUNK        512
+#define VBUS_AWAKE_US   (30LL * 1000 * 1000)   /* Kabel ohne Rechner/Handy (Netzteil): so lange wach */
+#define VBUS_RETRY_US   (8LL * 1000 * 1000)    /* bis dahin nicht verbunden: neu anmelden */
 
 static sync_ops_t s_ops;
 static sync_session_t s_sess;
@@ -100,6 +103,14 @@ static void vendor_task(void *arg)
     int64_t last_rx = 0;
     bool mounted_prev = false;
 
+    /* VBUS (Kabel steckt) über die PMU. Der ESP32-S3 kann aus dem Leichtschlaf nicht über USB
+     * geweckt werden: Steckt man das Kabel ein, während er schläft, verpasst er die Anmeldung
+     * (Rechner/Handy meldet „Gerät nicht erkannt“, half bisher nur ein Neustart). Deshalb: sobald
+     * VBUS da ist, wach bleiben und die Anmeldung neu anstoßen, bis der Host verbunden ist. */
+    bool vbus_prev = false, awake = false;
+    int64_t vbus_since = 0, last_retry = 0;
+    int retries = 0;
+
     for (;;) {
         bool mounted = tud_mounted() && !tud_suspended();
         if (mounted != mounted_prev) {
@@ -107,11 +118,39 @@ static void vendor_task(void *arg)
             if (!mounted) session_reset("USB getrennt");
             s_connected = mounted;
             mounted_prev = mounted;
-            /* Mit Kabel lädt der Akku ohnehin: wach bleiben, damit USB und Abgleich flüssig laufen */
-            power_keep_awake(WAKE_USB, mounted);
             if (mounted) app_post(EV_SYNC_STATE, SYNC_UI_USB_ATTACHED);
         }
-        if (!mounted) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+        if (!mounted) {
+            axp2101_status_t ps = {0};
+            bool vbus = axp2101_get_status(&ps) == ESP_OK && ps.vbus_present;
+            int64_t now = esp_timer_get_time();
+            if (vbus != vbus_prev) {
+                ESP_LOGI(TAG, "T3: Kabel %s", vbus ? "eingesteckt" : "abgezogen");
+                vbus_prev = vbus;
+                vbus_since = last_retry = now;
+                retries = 0;
+                if (vbus) {
+                    power_keep_awake(WAKE_USB, true);   /* erst wach, dann neu anmelden */
+                    awake = true;
+                    tud_disconnect();
+                    vTaskDelay(pdMS_TO_TICKS(100));
+                    tud_connect();
+                }
+            } else if (vbus && now - last_retry > VBUS_RETRY_US && now - vbus_since < VBUS_AWAKE_US) {
+                ESP_LOGW(TAG, "T3: Kabel steckt, aber keine Verbindung – neu anmelden (%d)", ++retries);
+                last_retry = now;
+                tud_disconnect();
+                vTaskDelay(pdMS_TO_TICKS(100));
+                tud_connect();
+            }
+            bool want = vbus && now - vbus_since < VBUS_AWAKE_US;
+            if (want != awake) { power_keep_awake(WAKE_USB, want); awake = want; }
+            vTaskDelay(pdMS_TO_TICKS(want ? 200 : 1000));
+            continue;
+        }
+        /* Verbunden: wach bleiben, damit USB und Abgleich flüssig laufen (Akku lädt ohnehin) */
+        if (!awake) { power_keep_awake(WAKE_USB, true); awake = true; }
+        vbus_since = esp_timer_get_time();   /* nach Trennung zählt die 30-s-Frist neu */
 
         uint32_t n = tud_vendor_available() ? tud_vendor_read(chunk, sizeof(chunk)) : 0;
         if (n == 0) {

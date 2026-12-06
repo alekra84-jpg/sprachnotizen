@@ -45,6 +45,7 @@ static bool s_open;
 #define WARMUP_MUTE_MS  70
 #define WARMUP_FADE_MS  20
 static bool s_fresh_open;          /* Codecs wurden für diese Aufnahme neu eingeschaltet */
+#define TRIM_END_MS     50         /* Ende abschneiden (Klick beim Loslassen von Key3) */
 
 /* Bestätigungspiep während der Aufnahme: Er übersteuert das Mikrofon (ca. 90 ms bei 0,4 s).
  * play_tone() merkt sich Beginn/Ende (ms seit Start, 32 Bit = atomar), rec_task blendet die
@@ -252,6 +253,14 @@ uint32_t audio_rec_stop(void)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (!s_info.recording) { xSemaphoreGive(s_lock); return 0; }
     stop_task_and_close();
+    /* Das Loslassen von Key3 klickt hörbar ins Mikrofon (ca. 2 ms Vollausschlag kurz vor Schluss):
+     * die letzten TRIM_END_MS abschneiden. */
+    const uint32_t trim = TRIM_END_MS * SAMPLE_RATE / 1000;
+    s_info.samples = s_info.samples > trim ? s_info.samples - trim : 0;
+    fflush(s_file);
+    if (ftruncate(fileno(s_file), (off_t)(sizeof(wav_header_t) + s_info.samples * sizeof(int16_t))) != 0) {
+        ESP_LOGW(TAG, "Aufnahme-Ende ließ sich nicht kürzen");   /* WAV-Kopf begrenzt trotzdem */
+    }
     wav_header_t hdr;
     wav_header_fill(&hdr, SAMPLE_RATE, 1, 16, s_info.samples * sizeof(int16_t));
     fseek(s_file, 0, SEEK_SET);

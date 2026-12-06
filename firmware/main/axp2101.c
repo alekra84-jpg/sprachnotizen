@@ -83,6 +83,7 @@ esp_err_t axp2101_init(void)
 esp_err_t axp2101_get_status(axp2101_status_t *st)
 {
     uint8_t s1, s2, vh, vl, pct;
+    if (!s_dev) return ESP_ERR_INVALID_STATE;   /* USB-Task fragt evtl. schon vor axp2101_init() */
     esp_err_t err = i2c_dev_read_u8(s_dev, REG_STATUS1, &s1);
     if (err != ESP_OK) return err;
     i2c_dev_read_u8(s_dev, REG_STATUS2, &s2);
@@ -143,4 +144,10 @@ void axp2101_clear_all_irq(void)
     i2c_dev_write_u8(s_dev, REG_INTSTS1, 0xFF);
     i2c_dev_write_u8(s_dev, REG_INTSTS2, 0xFF);
     i2c_dev_write_u8(s_dev, REG_INTSTS3, 0xFF);
+}
+
+esp_err_t axp2101_read_regs(uint8_t reg, uint8_t *out, size_t len)
+{
+    if (!s_dev) return ESP_ERR_INVALID_STATE;
+    return i2c_dev_read(s_dev, reg, out, len);
 }
