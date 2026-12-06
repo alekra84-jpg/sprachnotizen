@@ -54,3 +54,22 @@ Arbeitshandy: wenn verfügbar, gleich mit „Arbeit“ koppeln → nur die Arbei
 - App (PC): `./gradlew testDebugUnitTest` – Testvektoren gegen die Firmware, Parser, Tagesgruppierung,
   Abgleich gegen nachgebildeten Rekorder (Kopplung, Ablehnung, falsches Profil, falsches Geheimnis,
   Fortsetzen nach Abbruch).
+
+## Ergebnis – 06.12.2026 (Firmware 0.3.3, App 0.3.0 neu gebaut, Pixel 8 Pro / Android 17)
+
+Laut Nutzer alle Tests in Ordnung. Aus Handy-Log und App-Daten nachvollzogen:
+
+| # | Ergebnis |
+|---|---|
+| 3–5 | 20:35 angesteckt → App startet von selbst, Kopplung, 2 Privat-Notizen übertragen (5,1 s / 5,0 s) |
+| 6 | ✓ in der App nur `private`-Notizen, keine der 3 Arbeit-Notizen |
+| 8 | 20:36 erneut angesteckt → keine neue Kopplung |
+| 9 | ⚠ nur mit kurzer Notiz (4,3 s) – Abbruch mitten in einer 1-min-Übertragung noch nicht geprüft |
+| 10/11 | 20:37 nach Entkoppeln erneut angesteckt → App: „Kopplung am Rekorder abgelehnt“ ✓ |
+| 12 | ✓ `flash.py` mehrfach (0.3.1–0.3.3) |
+
+- App-Korrektur: Oberfläche lag unter der Statusleiste (Android 15+ immer randlos) → `safeDrawingPadding()`.
+- WAV-Dateien in der App vollständig (Dateigröße = Kopf), 16 kHz mono. **Jede Aufnahme beginnt mit einem
+  Knack:** erste 50 ms voll ausgesteuert (32767), klingt in ca. 150 ms ab. Vermutlich Einschaltknacken
+  der Codecs, die seit 0.3.1 erst bei Tastendruck eingeschaltet werden.
+- Vorher installierte App (29.11.) war anders signiert → deinstalliert, ab jetzt Debug-Schlüssel dieses PCs.

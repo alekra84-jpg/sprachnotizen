@@ -116,7 +116,8 @@ class MainActivity : ComponentActivity() {
         var profile by remember { mutableStateOf(prefs.profile) }
         val accent = if (profile == "private") PRIVATE else WORK
         MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = Color.Black, surface = Color.Black)) {
-            Surface(Modifier.fillMaxSize(), color = Color.Black) {
+            // Ab Android 15 zeichnen Apps immer randlos: Statusleiste und Navigationsleiste freihalten
+            Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = Color.Black) {
                 if (profile == null) Setup { p ->
                     prefs.profile = p
                     profile = p
