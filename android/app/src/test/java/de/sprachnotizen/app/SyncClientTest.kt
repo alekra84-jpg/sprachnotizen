@@ -29,6 +29,7 @@ class FakeRecorder(
     val notes: MutableList<Triple<String, String, ByteArray>> = mutableListOf(), // (id, profile, audio)
     var acceptPairing: Boolean = true,
     var failAfterBytes: Int = -1,                // Verbindungsabbruch simulieren
+    var leakOtherProfile: Boolean = false,       // fehlerhafter Rekorder: bietet auch fremde Notizen an
 ) : Transport {
     private val parser = FrameParser()
     private val out = ArrayDeque<ByteArray>()
@@ -87,13 +88,14 @@ class FakeRecorder(
             Proto.SET_TIME -> { timeSet = r.getLong("unix"); reply(type or Proto.RESP, seq, JSONObject().put("ok", true)) }
             Proto.LIST_PENDING -> {
                 val a = JSONArray()
-                notes.filter { it.second == authed && it.first !in acked }.forEach {
-                    a.put(JSONObject().put("id", it.first).put("created", 1795950000).put("duration", 3000).put("size", it.third.size))
+                notes.filter { (leakOtherProfile || it.second == authed) && it.first !in acked }.forEach {
+                    a.put(JSONObject().put("id", it.first).put("profile", it.second).put("created", 1795950000)
+                        .put("duration", 3000).put("size", it.third.size))
                 }
                 reply(type or Proto.RESP, seq, JSONObject().put("notes", a))
             }
             Proto.GET_AUDIO -> {
-                val n = notes.firstOrNull { it.first == r.getString("id") && it.second == authed } ?: return err(seq, "not_found")
+                val n = notes.firstOrNull { it.first == r.getString("id") && (leakOtherProfile || it.second == authed) } ?: return err(seq, "not_found")
                 val off = r.getLong("offset").toInt()
                 val len = minOf(r.optInt("max", 16384), n.third.size - off)
                 if (failAfterBytes in 0..sentAudio) { failAfterBytes = -1; return }   // Antwort geht verloren
@@ -138,6 +140,19 @@ class SyncClientTest {
         assertEquals(listOf("w1"), r.acked)
         assertEquals(1795952109L, r.timeSet)
         assertEquals("work", r.pairs["dev-work-0001"]!!.second)
+    }
+
+    @Test fun foreignProfileOfferedByRecorderIsRejected() {
+        val r = FakeRecorder(
+            pairs = mutableMapOf(work.deviceId to (secret to "work")), leakOtherProfile = true,
+            notes = mutableListOf(Triple("w1", "work", audioW), Triple("p1", "private", audioP))
+        )
+        val c = Collect()
+        val res = client(r).run(c)
+        assertEquals(setOf("w1"), c.received.keys)
+        assertEquals(listOf("w1"), r.acked)
+        assertEquals(1, res.transferred)
+        assertEquals(1, res.rejected)
     }
 
     @Test fun rejectedPairingStops() {

@@ -84,6 +84,7 @@ class SyncService : Service() {
             })
             prefs.pairedRecorder = r.recorderSerial
             prefs.lastSync = System.currentTimeMillis()
+            if (r.rejected > 0) Log.w(TAG, "Abgleich: ${r.rejected} Aufnahme(n) eines fremden Profils abgelehnt")
             finish(SyncState.ui.value.message, false)
         } catch (e: ProtoException) {
             Log.w(TAG, "Abgleich: ${e.code}", e)

@@ -21,7 +21,7 @@ interface Transport {
 class ProtoException(val code: String, message: String) : Exception(message)
 
 /** Wartende Aufnahme auf dem Rekorder */
-data class RemoteNote(val id: String, val created: Long, val durationMs: Long, val size: Long)
+data class RemoteNote(val id: String, val created: Long, val durationMs: Long, val size: Long, val profile: String? = null)
 
 interface SyncListener {
     fun status(text: String) {}
@@ -54,7 +54,7 @@ class SyncClient(
     private val b64e = Base64.getEncoder()
     private val b64d = Base64.getDecoder()
 
-    data class Result(val transferred: Int, val recorderSerial: String, val firmware: String)
+    data class Result(val transferred: Int, val recorderSerial: String, val firmware: String, val rejected: Int = 0)
 
     fun run(l: SyncListener): Result {
         l.status("Verbinde mit Rekorder …")
@@ -72,10 +72,18 @@ class SyncClient(
         json(Proto.SET_TIME, JSONObject().put("unix", now()))
 
         val list = json(Proto.LIST_PENDING, JSONObject()).getJSONArray("notes")
-        val notes = (0 until list.length()).map {
+        val offered = (0 until list.length()).map {
             val o = list.getJSONObject(it)
-            RemoteNote(o.getString("id"), o.getLong("created"), o.getLong("duration"), o.getLong("size"))
+            RemoteNote(
+                o.getString("id"), o.getLong("created"), o.getLong("duration"), o.getLong("size"),
+                o.optString("profile").ifEmpty { null }
+            )
         }
+        // Doppelte Absicherung: Aufnahmen eines fremden Profils weder holen noch bestätigen,
+        // auch wenn der Rekorder sie fälschlich anbietet. (Ohne Angabe – Firmware vor 0.3.8 –
+        // gilt das bei der Anmeldung bestätigte Profil.)
+        val notes = offered.filter { it.profile == null || it.profile == id.profile }
+        val rejected = offered.size - notes.size
         l.progress(0, notes.size)
         var done = 0
         for (n in notes) {
@@ -90,7 +98,7 @@ class SyncClient(
         }
         runCatching { json(Proto.BYE, JSONObject()) }
         l.status(if (done == 0) "Abgleich fertig, nichts Neues" else "✓ $done Aufnahme${if (done == 1) "" else "n"} übertragen")
-        return Result(done, serial, fw)
+        return Result(done, serial, fw, rejected)
     }
 
     private fun pair(l: SyncListener) {

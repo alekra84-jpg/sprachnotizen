@@ -40,3 +40,18 @@ Erkannt (small; base gleich, nur mit Komma vor „und“):
   und ist dort langsamer. Einzelmessung, Handy warm; der Geschwindigkeitstest in den Einstellungen (Schritt 6)
   soll deshalb die Thread-Zahl mitmessen.
 - Arbeitshandy: noch nicht gemessen.
+
+## Schritt 3: Profile – 06.12.2026 (Firmware 0.3.8, App 0.4.0)
+
+Schon vorhanden: Profilwahl beim ersten Start, Profilfarbe/-name in der Kopfzeile, Rekorder listet nur
+Notizen des angemeldeten Profils, nicht gekoppeltes bzw. als anderes Profil gekoppeltes Handy wird abgewiesen.
+
+Neu:
+- Firmware 0.3.8: `LIST_PENDING` liefert je Notiz `profile`.
+- App: Notizen eines fremden Profils werden weder geholt noch bestätigt (doppelte Absicherung,
+  Unit-Test `foreignProfileOfferedByRecorderIsRejected`).
+- Einstellungsseite (⚙): Profil umstellen mit Rückfrage (alte Notizen bleiben, werden ausgeblendet;
+  danach am Rekorder neu koppeln), Liste der installierten Modelle.
+
+Am Gerät ✓ (Privathandy): Abgleich holt nur die Privat-Aufnahme, Einstellungen zeigen Profil und beide
+Modelle, Rückfrage beim Profilwechsel erscheint.

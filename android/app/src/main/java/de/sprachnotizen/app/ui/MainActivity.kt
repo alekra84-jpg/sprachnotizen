@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -170,6 +171,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun App() {
         var profile by remember { mutableStateOf(prefs.profile) }
+        var settings by remember { mutableStateOf(false) }
         val accent = if (profile == "private") PRIVATE else WORK
         MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = Color.Black, surface = Color.Black)) {
             // Ab Android 15 zeichnen Apps immer randlos: Statusleiste und Navigationsleiste freihalten
@@ -178,7 +180,12 @@ class MainActivity : ComponentActivity() {
                     prefs.profile = p
                     profile = p
                     if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-                } else Notes(profile!!, accent)
+                } else if (settings) Settings(profile!!, accent, onClose = { settings = false }, onSwitch = { p ->
+                    stopPlayback()
+                    prefs.profile = p
+                    profile = p
+                    settings = false
+                }) else Notes(profile!!, accent, onSettings = { settings = true })
             }
         }
     }
@@ -198,7 +205,7 @@ class MainActivity : ComponentActivity() {
             BigButton("Privat", PRIVATE) { onChoose("private") }
             Spacer(Modifier.height(28.dp))
             Text(
-                "Das Handy sieht nur die Notizen dieses Profils. Ändern lässt sich das später nur durch Neuinstallation.",
+                "Das Handy sieht nur die Notizen dieses Profils. Ändern lässt sich das später in den Einstellungen.",
                 fontSize = 15.sp, color = DIM, textAlign = TextAlign.Center
             )
         }
@@ -213,7 +220,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Notes(profile: String, accent: Color) {
+    private fun Notes(profile: String, accent: Color, onSettings: () -> Unit) {
         val sync by SyncState.state.collectAsState()
         var notes by remember { mutableStateOf(db.all(profile)) }
         LaunchedEffect(sync.revision) { notes = db.all(profile) }
@@ -227,6 +234,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Spacer(Modifier.weight(1f))
                 OutlinedButton(onClick = { syncNow() }, enabled = !sync.running) { Text("⟳ Jetzt abgleichen", color = accent) }
+                TextButton(onClick = onSettings) { Text("⚙", fontSize = 24.sp, color = accent) }
             }
 
             if (sync.message.isNotEmpty() || sync.running) SyncCard(sync.message, sync.running, sync.done, sync.total, sync.error, accent)
@@ -290,6 +298,61 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             )
+        }
+    }
+
+    @Composable
+    private fun Settings(profile: String, accent: Color, onClose: () -> Unit, onSwitch: (String) -> Unit) {
+        BackHandler(onBack = onClose)
+        val other = if (profile == "private") "work" else "private"
+        val otherName = if (other == "private") "Privat" else "Arbeit"
+        var confirm by remember { mutableStateOf(false) }
+        val models = remember { de.sprachnotizen.app.whisper.ModelStore.installed(this) }
+
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onClose) { Text("←", fontSize = 24.sp, color = accent) }
+                Text("Einstellungen", fontSize = 24.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(16.dp))
+            Section("Profil dieses Handys") {
+                Box(Modifier.background(accent, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(if (profile == "private") "Privat" else "Arbeit", color = Color.White, fontSize = 18.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = { confirm = true }) { Text("Auf „$otherName“ umstellen …", color = accent) }
+            }
+            Spacer(Modifier.height(16.dp))
+            Section("Whisper-Modell") {
+                Text(
+                    if (models.isEmpty()) "Kein Modell installiert. Ordner: Android/data/de.sprachnotizen.app/files/models"
+                    else models.joinToString("\n") { "${it.name} (${it.length() / 1_000_000} MB)" },
+                    color = DIM, fontSize = 15.sp
+                )
+            }
+        }
+
+        if (confirm) AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Profil auf „$otherName“ umstellen?") },
+            text = {
+                Text(
+                    "Die Notizen des bisherigen Profils bleiben auf dem Handy, werden aber ausgeblendet.\n\n" +
+                        "Danach am Rekorder dieses Handy entkoppeln und neu koppeln – sonst lehnt er den Abgleich ab.",
+                    color = DIM
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirm = false; onSwitch(other) }) { Text("Umstellen") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Abbrechen") } }
+        )
+    }
+
+    @Composable
+    private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+        Column(Modifier.fillMaxWidth().background(CARD, RoundedCornerShape(18.dp)).padding(16.dp)) {
+            Text(title, color = Color.White, fontSize = 18.sp)
+            Spacer(Modifier.height(10.dp))
+            content()
         }
     }
 

@@ -232,6 +232,7 @@ static void on_list_pending(sync_session_t *s, uint16_t seq)
         if (notes[i].type != s->type) continue;   /* Profiltrennung: doppelt abgesichert */
         cJSON *e = cJSON_CreateObject();
         cJSON_AddStringToObject(e, "id", notes[i].id);
+        cJSON_AddStringToObject(e, "profile", sync_type_str(notes[i].type));   /* App prüft selbst nach */
         cJSON_AddNumberToObject(e, "created", (double)notes[i].created);
         cJSON_AddNumberToObject(e, "duration", notes[i].duration_ms);
         cJSON_AddNumberToObject(e, "size", notes[i].size);

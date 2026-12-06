@@ -41,7 +41,7 @@ Die App erkennt den Rekorder an VID/PID (`res/xml/device_filter.xml`) und starte
 | 0x04 | AUTH_BEGIN | `{device_id}` | `{nonce}` | nein |
 | 0x05 | AUTH | `{device_id, nonce, mac}` | `{ok, mac, profile}` | nein |
 | 0x06 | SET_TIME | `{unix}` | `{ok}` | ja |
-| 0x10 | LIST_PENDING | `{}` | `{notes:[{id, created, duration, size}]}` | ja |
+| 0x10 | LIST_PENDING | `{}` | `{notes:[{id, profile, created, duration, size}]}` | ja |
 | 0x11 | GET_AUDIO | `{id, offset, max}` | `AUDIO_DATA` (0x91), binär | ja |
 | 0x12 | ACK_AUDIO | `{id}` | `{ok}` | ja |
 | 0x20 | PUT_TEXT | Phase 5 | `not_implemented` | ja |
@@ -50,6 +50,7 @@ Die App erkennt den Rekorder an VID/PID (`res/xml/device_filter.xml`) und starte
 | 0x30 | BYE | `{}` | `{ok}`, Sitzung endet | nein |
 
 `profile` ist `"work"` oder `"private"`. `secret`, `nonce`, `mac` sind Base64 (Standardalphabet).
+`profile` je Notiz ab Firmware 0.3.8: Die App lehnt Notizen eines fremden Profils ab (doppelte Absicherung).
 `created` Unix-Zeit (UTC), `duration` in ms, `size` in Byte.
 
 **AUDIO_DATA** (0x91): `offset (u32 LE) | total (u32 LE) | Daten`. Höchstens 16 KiB je Block.
