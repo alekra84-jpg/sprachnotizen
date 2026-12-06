@@ -52,6 +52,14 @@ class NotesDb(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 1)
         writableDatabase.insertWithOnConflict("notes", null, v, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    /** Löscht die Notiz nur auf dem Handy (samt Audio). Der Rekorder behält seine Kopie (bis Phase 5). */
+    fun delete(id: String) {
+        val path = readableDatabase.rawQuery("SELECT audio_path FROM notes WHERE id = ?", arrayOf(id))
+            .use { if (it.moveToFirst()) it.getString(0) else null }
+        writableDatabase.delete("notes", "id = ?", arrayOf(id))
+        path?.let { java.io.File(it).delete() }
+    }
+
     fun exists(id: String): Boolean =
         readableDatabase.rawQuery("SELECT 1 FROM notes WHERE id = ?", arrayOf(id)).use { it.moveToFirst() }
 

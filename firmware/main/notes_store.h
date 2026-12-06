@@ -23,6 +23,8 @@ note_t   *notes_find(const char *id);
 esp_err_t notes_add(const note_t *n);
 /* Nach Änderung einer Notiz: Datei neu schreiben */
 esp_err_t notes_save_all(void);
+/* Notiz samt Aufnahme-Datei löschen (nur auf dem Rekorder; das Handy behält seine Kopie) */
+esp_err_t notes_delete(const char *id);
 
 size_t    notes_pending_count(int profile);    /* profile < 0: alle */
 size_t    notes_unread_count(int profile);

@@ -16,9 +16,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -103,10 +105,63 @@ class MainActivity : ComponentActivity() {
         ContextCompat.startForegroundService(this, Intent(this, SyncService::class.java))
     }
 
-    private fun play(n: Note) {
+    // ---------------- Wiedergabe ----------------
+    // Eine Aufnahme zur Zeit. Tippen auf ▶/⏸ (oder die Karte) startet bzw. pausiert,
+    // der Balken zeigt die Stelle und lässt sich ziehen.
+
+    private var playingId by mutableStateOf<String?>(null)
+    private var isPlaying by mutableStateOf(false)
+    private var positionMs by mutableStateOf(0)
+    private var lengthMs by mutableStateOf(0)
+
+    private fun togglePlay(n: Note) {
         val path = n.audioPath ?: return
+        val p = player
+        if (playingId == n.id && p != null) {
+            if (p.isPlaying) p.pause() else p.start()
+            isPlaying = p.isPlaying
+            return
+        }
+        stopPlayback()
+        try {
+            player = MediaPlayer().apply {
+                setDataSource(path)
+                prepare()
+                setOnCompletionListener {
+                    this@MainActivity.isPlaying = false   // nicht MediaPlayer.isPlaying
+                    positionMs = 0
+                    it.seekTo(0)
+                }
+                start()
+            }
+            playingId = n.id
+            lengthMs = player!!.duration
+            positionMs = 0
+            isPlaying = true
+        } catch (e: Exception) {
+            stopPlayback()
+            Toast.makeText(this, "Wiedergabe nicht möglich", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun seekTo(ms: Int) {
+        player?.seekTo(ms)
+        positionMs = ms
+    }
+
+    private fun stopPlayback() {
         player?.release()
-        player = MediaPlayer().apply { setDataSource(path); prepare(); start() }
+        player = null
+        playingId = null
+        isPlaying = false
+        positionMs = 0
+    }
+
+    override fun onStop() {
+        // App im Hintergrund: Wiedergabe anhalten (es gibt keine Benachrichtigungs-Steuerung)
+        player?.takeIf { it.isPlaying }?.pause()
+        isPlaying = false
+        super.onStop()
     }
 
     // ---------------- Oberfläche ----------------
@@ -161,6 +216,7 @@ class MainActivity : ComponentActivity() {
         val sync by SyncState.state.collectAsState()
         var notes by remember { mutableStateOf(db.all(profile)) }
         LaunchedEffect(sync.revision) { notes = db.all(profile) }
+        var toDelete by remember { mutableStateOf<Note?>(null) }
         val now = System.currentTimeMillis() / 1000
 
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -191,10 +247,33 @@ class MainActivity : ComponentActivity() {
                 items(rows, key = { it.second.id }) { (header, n) ->
                     Column {
                         if (header != null) Text(header, color = accent, fontSize = 17.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-                        NoteCard(n)
+                        NoteCard(n, accent, onLongPress = { toDelete = n })
                     }
                 }
             }
+        }
+
+        toDelete?.let { n ->
+            AlertDialog(
+                onDismissRequest = { toDelete = null },
+                title = { Text("Aufnahme löschen?") },
+                text = {
+                    Text(
+                        "${DayGroup.time(n.created)} · ${DayGroup.duration(n.durationMs)} min\n\n" +
+                            "Wird nur auf dem Handy gelöscht. Auf dem Rekorder bleibt sie, bis du sie dort löschst.",
+                        color = DIM
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (playingId == n.id) stopPlayback()
+                        db.delete(n.id)
+                        notes = db.all(profile)
+                        toDelete = null
+                    }) { Text("Löschen", color = Color(0xFFFF6B6B)) }
+                },
+                dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Abbrechen") } }
+            )
         }
 
         sync.pairCode?.let { code ->
@@ -228,16 +307,56 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun NoteCard(n: Note) {
+    private fun NoteCard(n: Note, accent: Color, onLongPress: () -> Unit) {
+        val hasAudio = n.audioPath != null
+        val current = playingId == n.id
         Column(
             Modifier.fillMaxWidth().background(CARD, RoundedCornerShape(18.dp))
-                .clickable { if (n.status == "audio") play(n) }.padding(14.dp)
+                .combinedClickable(
+                    onClick = { if (hasAudio) togglePlay(n) },
+                    onLongClick = onLongPress,
+                    onLongClickLabel = "Löschen",
+                ).padding(14.dp)
         ) {
-            Text(DayGroup.time(n.created), color = DIM, fontSize = 16.sp)
-            if (n.status == "done" && n.text.isNotEmpty()) {
-                Text(n.text, color = Color.White, fontSize = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            } else {
-                Text("▶ Aufnahme (${DayGroup.duration(n.durationMs)}) – Text folgt mit Phase 4", color = DIM, fontSize = 17.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (hasAudio) {
+                    // Runder Wiedergabe-Knopf in Profilfarbe
+                    Box(
+                        Modifier.size(48.dp).background(accent, CircleShape).clickable { togglePlay(n) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (current && isPlaying) "⏸" else "▶", color = Color.White, fontSize = 22.sp)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(DayGroup.time(n.created), color = DIM, fontSize = 16.sp)
+                    if (n.status == "done" && n.text.isNotEmpty()) {
+                        Text(n.text, color = Color.White, fontSize = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    } else {
+                        Text("Aufnahme ${DayGroup.duration(n.durationMs)} – Text folgt mit Phase 4", color = DIM, fontSize = 17.sp)
+                    }
+                }
+            }
+            if (current) {
+                // Stelle laufend nachführen, solange abgespielt wird
+                LaunchedEffect(isPlaying) {
+                    while (isPlaying) {
+                        player?.let { positionMs = it.currentPosition }
+                        kotlinx.coroutines.delay(200)
+                    }
+                }
+                Slider(
+                    value = positionMs.toFloat(),
+                    onValueChange = { seekTo(it.toInt()) },
+                    valueRange = 0f..lengthMs.coerceAtLeast(1).toFloat(),
+                    colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                )
+                Text(
+                    "${DayGroup.duration(positionMs.toLong())} / ${DayGroup.duration(lengthMs.toLong())}",
+                    color = DIM, fontSize = 15.sp
+                )
             }
         }
     }

@@ -17,6 +17,7 @@
 #include "motion.h"
 #include "pairs.h"
 #include "power.h"
+#include "usb_link.h"
 
 static const char *TAG = "app";
 
@@ -292,6 +293,20 @@ static void handle(const app_event_t *ev)
     case EV_NOTES_CHANGED:
         if (ui_current() == UI_LIST) ui_show_list();
         else ui_statusbar_update();
+        break;
+
+    case EV_UI_DELETE_NOTE:
+        /* Während eines Abgleichs nicht: Die App könnte gerade genau diese Aufnahme holen */
+        if (usb_link_connected()) {
+            ui_toast("Bitte erst nach dem Abgleich l\xC3\xB6schen", 2500);
+            break;
+        }
+        if (notes_delete(ev->id) == ESP_OK) {
+            ui_show_list();
+            ui_toast("Aufnahme gel\xC3\xB6scht", 2000);
+        } else {
+            ui_toast("L\xC3\xB6schen fehlgeschlagen", 2500);
+        }
         break;
 
     case EV_UI_MOVE_NOTE: {

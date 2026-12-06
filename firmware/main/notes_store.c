@@ -156,6 +156,39 @@ esp_err_t notes_save_all(void)
     return err;
 }
 
+esp_err_t notes_delete(const char *id)
+{
+    notes_lock();
+    size_t i = 0;
+    while (i < s_count && strcmp(s_notes[i]->id, id) != 0) i++;
+    if (i == s_count) { notes_unlock(); return ESP_ERR_NOT_FOUND; }
+    note_t *n = s_notes[i];
+    memmove(&s_notes[i], &s_notes[i + 1], (s_count - i - 1) * sizeof(*s_notes));
+    s_count--;
+    /* Erst die Liste dauerhaft schreiben, dann die Datei löschen: Bei Stromausfall dazwischen
+     * bleibt höchstens eine verwaiste WAV-Datei übrig, nie ein Eintrag ohne Aufnahme. */
+    esp_err_t err = notes_save_all();
+    if (err == ESP_OK && n->file[0]) {
+        char full[96];
+        snprintf(full, sizeof(full), "/sdcard%s", n->file);
+        if (unlink(full) != 0) ESP_LOGW(TAG, "%s ließ sich nicht löschen", full);
+    }
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "T2: Notiz %s gelöscht", id);
+        note_free(n);
+        free(n);
+    } else {
+        /* Zurücklegen, damit Speicher und Datei übereinstimmen */
+        if (grow()) {
+            memmove(&s_notes[i + 1], &s_notes[i], (s_count - i) * sizeof(*s_notes));
+            s_notes[i] = n;
+            s_count++;
+        }
+    }
+    notes_unlock();
+    return err;
+}
+
 size_t notes_pending_count(int profile)
 {
     size_t c = 0;

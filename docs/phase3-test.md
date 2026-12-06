@@ -64,7 +64,7 @@ Laut Nutzer alle Tests in Ordnung. Aus Handy-Log und App-Daten nachvollzogen:
 | 3–5 | 20:35 angesteckt → App startet von selbst, Kopplung, 2 Privat-Notizen übertragen (5,1 s / 5,0 s) |
 | 6 | ✓ in der App nur `private`-Notizen, keine der 3 Arbeit-Notizen |
 | 8 | 20:36 erneut angesteckt → keine neue Kopplung |
-| 9 | ⚠ nur mit kurzer Notiz (4,3 s) – Abbruch mitten in einer 1-min-Übertragung noch nicht geprüft |
+| 9 | 1-min-Aufnahme (57,7 s) vollständig übertragen, lückenlos bis zum Ende. Abbruch mitten in der Übertragung am Gerät nicht zu treffen (1,8 MB in < 12 s) – abgedeckt durch App-Unit-Test „Fortsetzen nach Abbruch“ |
 | 10/11 | 20:37 nach Entkoppeln erneut angesteckt → App: „Kopplung am Rekorder abgelehnt“ ✓ |
 | 12 | ✓ `flash.py` mehrfach (0.3.1–0.3.3) |
 
@@ -80,3 +80,13 @@ Laut Nutzer alle Tests in Ordnung. Aus Handy-Log und App-Daten nachvollzogen:
     Log „Piep ausgeblendet: 368–493 ms“. Dort jetzt 0.
   - Noch sichtbar: kurzer Klick (ca. 2 ms, Vollausschlag) ganz am Ende einer 0,9-s-Aufnahme –
     vermutlich das mechanische Loslassen von Key3. Bei der 3,7-s-Aufnahme nicht.
+
+## Ergänzungen – 06.12.2026 abends (Firmware 0.3.5, App 0.3.2)
+
+- **Löschen** (vorerst nur lokal, Mitlöschen über den Abgleich folgt mit Phase 5):
+  - Rekorder: Notiz-Ansicht → „Aufnahme löschen“, zweites Tippen binnen 4 s bestätigt. Gesperrt, solange
+    das Handy verbunden ist. Erst `notes.jsonl` schreiben, dann WAV löschen.
+  - App: lange auf eine Aufnahme tippen → Rückfrage → „Löschen“ (nur auf dem Handy). ✓ am Handy geprüft.
+- **Wiedergabe in der App:** ▶/⏸-Knopf je Aufnahme, Fortschrittsbalken zum Spulen, Zeit „0:12 / 0:58“,
+  pausiert im Hintergrund. ✓ am Handy geprüft.
+- Löschen am Rekorder (0.3.5) noch nicht am Gerät bestätigt.

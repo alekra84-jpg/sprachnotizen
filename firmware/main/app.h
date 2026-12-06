@@ -26,6 +26,7 @@ typedef enum {
     EV_UI_MENU_ITEM,        /* arg: Menüpunkt */
     EV_UI_SYNC,
     EV_UI_MOVE_NOTE,        /* id */
+    EV_UI_DELETE_NOTE,      /* id, bereits am Gerät bestätigt */
     EV_UI_TAP_CLOCK,
     /* Abgleich und Kopplung (Phase 3) */
     EV_PAIR_REQUEST,        /* Kopplungsanfrage hat sich geändert (neu, abgelaufen) */
@@ -60,4 +61,4 @@ void app_post2(app_ev_type_t type, int32_t arg, int32_t arg2);
 void app_post_id(app_ev_type_t type, const char *id);
 
 /* Firmware-Version für Menü und HELLO (Phase 3) */
-#define APP_VERSION "0.3.4"
+#define APP_VERSION "0.3.5"

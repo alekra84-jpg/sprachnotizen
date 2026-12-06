@@ -164,8 +164,40 @@ static char s_detail_id[NOTE_ID_LEN];
 static void on_back(lv_event_t *e) { app_post(EV_UI_BACK, 0); }
 static void on_move(lv_event_t *e) { app_post_id(EV_UI_MOVE_NOTE, s_detail_id); }
 
+/* Löschen mit Bestätigung durch zweites Tippen: 1. Tippen -> rot "Wirklich löschen?",
+ * 2. Tippen innerhalb von 4 s -> löschen, sonst zurück zum Ausgangszustand. */
+#define DELETE_CONFIRM_MS 4000
+static lv_obj_t *s_del_btn;
+static lv_timer_t *s_del_timer;
+
+static void del_disarm(void)
+{
+    if (s_del_timer) { lv_timer_delete(s_del_timer); s_del_timer = NULL; }
+    if (!s_del_btn) return;
+    lv_obj_set_style_bg_color(s_del_btn, lv_color_hex(COL_CARD), 0);
+    lv_label_set_text(lv_obj_get_child(s_del_btn, 0), "Aufnahme l\xC3\xB6schen");
+}
+
+static void del_timeout(lv_timer_t *t) { s_del_timer = NULL; del_disarm(); }
+
+static void on_delete(lv_event_t *e)
+{
+    if (s_del_timer) {                    /* zweites Tippen: bestätigt */
+        lv_timer_delete(s_del_timer);
+        s_del_timer = NULL;
+        app_post_id(EV_UI_DELETE_NOTE, s_detail_id);
+        return;
+    }
+    lv_obj_set_style_bg_color(s_del_btn, lv_color_hex(REC_RED), 0);
+    lv_label_set_text(lv_obj_get_child(s_del_btn, 0), "Wirklich l\xC3\xB6schen? Nochmal tippen");
+    s_del_timer = lv_timer_create(del_timeout, DELETE_CONFIRM_MS, NULL);
+    lv_timer_set_repeat_count(s_del_timer, 1);
+}
+
 void ui_detail_build(const char *note_id)
 {
+    if (s_del_timer) { lv_timer_delete(s_del_timer); s_del_timer = NULL; }
+    s_del_btn = NULL;
     lv_obj_clean(s_detail_box);
     strlcpy(s_detail_id, note_id, sizeof(s_detail_id));
 
@@ -232,6 +264,14 @@ void ui_detail_build(const char *note_id)
             lv_obj_set_style_margin_top(b, 16, 0);
         }
     }
+
+    /* Löschen – nur auf dem Rekorder; eine abgeglichene Kopie auf dem Handy bleibt */
+    s_del_btn = ui_button(s_detail_box, "Aufnahme l\xC3\xB6schen", &font_ui_28, on_delete, NULL);
+    lv_obj_set_width(s_del_btn, lv_pct(100));
+    lv_obj_set_height(s_del_btn, 64);
+    lv_obj_set_style_border_width(s_del_btn, 3, 0);
+    lv_obj_set_style_border_color(s_del_btn, lv_color_hex(REC_RED), 0);
+    lv_obj_set_style_margin_top(s_del_btn, 16, 0);
     notes_unlock();
     lv_obj_scroll_to_y(s_detail_box, 0, LV_ANIM_OFF);
 }
