@@ -55,3 +55,27 @@ Neu:
 
 Am Gerät ✓ (Privathandy): Abgleich holt nur die Privat-Aufnahme, Einstellungen zeigen Profil und beide
 Modelle, Rückfrage beim Profilwechsel erscheint.
+
+## Schritt 4 + 5: Inbox, Hintergrund-Umwandlung, Kategorien – 06.12.2026 (App 0.4.1/0.4.2)
+
+- Datenbank v2: Status WARTET → IN_ARBEIT → FERTIG → ZURUECKGESENDET (+ FEHLER), Spalten `error`,
+  `compute_ms`. Migration: `audio`/`transcribing` → WARTET, `done` → FERTIG.
+- Neue Aufnahmen in `files/inbox/<profil>/`. WAV-Format wird beim Empfang geprüft; falsches Format
+  wird nicht bestätigt (bleibt auf dem Rekorder). Ohne Modell holt der Abgleich nichts (Hinweis).
+- `TranscribeWorker` (WorkManager, Vordergrund `dataSync`, „Wandle x von y um …“), eine Notiz nach der
+  anderen; Neustart/Absturz → IN_ARBEIT wird wieder WARTET und beim App-Start fortgesetzt.
+- Warteschlange: beim Abgleich zuerst `PUT_TEXT {id, text, category}`; bei Bestätigung Status
+  ZURUECKGESENDET und WAV-Kopie löschen. Firmware antwortet bis Phase 5 `not_implemented` → Texte bleiben liegen.
+  Nach der Umwandlung startet die App selbst einen Abgleich, falls der Rekorder noch steckt.
+- Kategorien (Schritt 5): erstes Wort Idee / Aufgabe (Todo, To do, erledigen) / Einkauf (einkaufen,
+  Einkaufsliste) / Termin, sonst Sonstiges; Schlüsselwort entfernt, Rest groß. 0.4.2: bis zu zwei Füll-/
+  Artikelwörter davor („Die Idee …“, „Eine neue Aufgabe …“); „(nichts erkannt)“ ohne Kategorie;
+  vorhandene „Sonstiges“-Notizen werden einmalig neu eingeordnet.
+- Keine Internetberechtigung im Manifest.
+
+Am Gerät ✓ (Privathandy): Umwandlung korrekt, 9,2 s Audio in 6,2 s (small, 5 Threads); Stille →
+„(nichts erkannt)“; „Die Idee …“ wurde mit 0.4.1 als Sonstiges eingeordnet, mit 0.4.2 als Idee ✓.
+Rekorder zeigt noch keinen Text (Phase 5).
+
+Offen in Phase 4: Schritt 6 (Einstellungen: Modellwahl, Geschwindigkeitstest, Threads, Download/Kopieren),
+Bearbeiten/Filter/Suche in der Liste, Test mit beiden Handys und je 10 echten Notizen.

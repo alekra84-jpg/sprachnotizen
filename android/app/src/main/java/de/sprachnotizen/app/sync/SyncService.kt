@@ -12,6 +12,11 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import de.sprachnotizen.app.data.Note
+import de.sprachnotizen.app.data.NoteStatus
+import de.sprachnotizen.app.transcribe.Transcription
+import de.sprachnotizen.app.whisper.AudioPrep
+import de.sprachnotizen.app.whisper.ModelStore
+import de.sprachnotizen.app.whisper.WavFormatException
 import de.sprachnotizen.app.data.NotesDb
 import de.sprachnotizen.app.data.Prefs
 import de.sprachnotizen.app.usb.UsbTransport
@@ -60,24 +65,38 @@ class SyncService : Service() {
 
     private fun runSync() {
         val prefs = Prefs(this)
-        val db = NotesDb(this)
+        val db = NotesDb.get(this)
         val profile = prefs.profile ?: return finish("Bitte zuerst Profil wählen", true)
         val um = getSystemService(Context.USB_SERVICE) as UsbManager
         val dev = UsbTransport.find(um) ?: return finish("Rekorder nicht per USB verbunden", true)
         if (!um.hasPermission(dev)) return finish("USB-Berechtigung fehlt", true)
+        if (ModelStore.installed(this).isEmpty()) return finish(
+            "Kein Whisper-Modell – Aufnahmen bleiben auf dem Rekorder. Modell in den Einstellungen (⚙) einrichten " +
+                "oder per USB vom PC nach Android/data/de.sprachnotizen.app/files/models kopieren.", true
+        )
 
         var t: UsbTransport? = null
+        var formatErrors = 0
         try {
             t = UsbTransport.open(um, dev)
             val id = SyncIdentity(prefs.deviceId, prefs.secret, profile, "${Build.MANUFACTURER} ${Build.MODEL}")
-            val audioDir = File(filesDir, "audio")
+            val audioDir = File(filesDir, "inbox/$profile")
             val r = SyncClient(t, id, audioDir).run(object : SyncListener {
                 override fun status(text: String) = update { it.copy(message = text) }
                 override fun pairCode(code: Int?) = update { it.copy(pairCode = code) }
                 override fun progress(done: Int, total: Int) = update { it.copy(done = done, total = total) }
                 override fun alreadyHave(id: String) = db.exists(id)
+                override fun textsToSend() = db.unsent(profile).map { OutgoingText(it.id, it.text, it.category) }
+                override fun textSent(id: String) = db.markSent(id)
                 override fun audioReceived(note: RemoteNote, file: File): Boolean {
-                    db.upsert(Note(note.id, note.created, note.durationMs, profile, "audio", audioPath = file.absolutePath))
+                    // Format gleich prüfen: falsches Format nicht bestätigen, Aufnahme bleibt auf dem Rekorder
+                    try { AudioPrep.readWav(file) } catch (e: WavFormatException) {
+                        Log.w(TAG, "${note.id}: ${e.message}")
+                        formatErrors++
+                        file.delete()
+                        return false
+                    }
+                    db.upsert(Note(note.id, note.created, note.durationMs, profile, NoteStatus.WAITING, audioPath = file.absolutePath))
                     update { it.copy(revision = it.revision + 1) }
                     return true
                 }
@@ -85,7 +104,15 @@ class SyncService : Service() {
             prefs.pairedRecorder = r.recorderSerial
             prefs.lastSync = System.currentTimeMillis()
             if (r.rejected > 0) Log.w(TAG, "Abgleich: ${r.rejected} Aufnahme(n) eines fremden Profils abgelehnt")
-            finish(SyncState.ui.value.message, false)
+            Transcription.enqueue(this)
+            val waiting = db.count(NoteStatus.WAITING, NoteStatus.WORKING)
+            val msg = buildString {
+                append(if (r.transferred == 0) "Abgleich fertig, nichts Neues" else "✓ ${r.transferred} Notiz${if (r.transferred == 1) "" else "en"} übertragen")
+                if (waiting > 0) append(", $waiting in Umwandlung")
+                if (r.textsSent > 0) append(", ${r.textsSent} Text${if (r.textsSent == 1) "" else "e"} zurückgeschickt")
+                if (formatErrors > 0) append("\n$formatErrors Aufnahme(n) mit falschem Audioformat – bleiben auf dem Rekorder")
+            }
+            finish(msg, formatErrors > 0)
         } catch (e: ProtoException) {
             Log.w(TAG, "Abgleich: ${e.code}", e)
             finish(e.message ?: e.code, true)
@@ -115,6 +142,15 @@ class SyncService : Service() {
     }
 
     companion object {
+        /** Startet einen Abgleich, wenn der Rekorder steckt und die USB-Berechtigung besteht (z. B. nach der Umwandlung). */
+        fun startIfAttached(ctx: Context) {
+            val um = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
+            val dev = UsbTransport.find(um) ?: return
+            if (!um.hasPermission(dev) || SyncState.ui.value.running) return
+            try { ctx.startForegroundService(Intent(ctx, SyncService::class.java)) }
+            catch (e: Exception) { Log.w(TAG, "Abgleich nach Umwandlung nicht startbar: ${e.message}") }
+        }
+
         private const val TAG = "SyncService"
         private const val CHANNEL = "sync"
     }

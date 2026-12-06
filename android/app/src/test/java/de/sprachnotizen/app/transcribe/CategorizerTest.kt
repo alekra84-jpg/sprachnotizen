@@ -1,0 +1,57 @@
+package de.sprachnotizen.app.transcribe
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** Typische Whisper-Ausgaben (mit Satzzeichen nach dem Schlüsselwort, Groß/klein gemischt). */
+class CategorizerTest {
+    private fun check(input: String, cat: String, text: String) {
+        val r = Categorizer.categorize(input)
+        assertEquals("Kategorie für „$input“", cat, r.category)
+        assertEquals("Text für „$input“", text, r.text)
+    }
+
+    @Test fun idea() {
+        check("Idee. Morgen früh die Lieferung prüfen.", "Idee", "Morgen früh die Lieferung prüfen.")
+        check(" Idee: neue Verpackung testen.", "Idee", "Neue Verpackung testen.")
+        check("idee, man könnte die Tour teilen.", "Idee", "Man könnte die Tour teilen.")
+    }
+
+    @Test fun task() {
+        check("Todo: Reifen wechseln.", "Aufgabe", "Reifen wechseln.")
+        check("To do. Rechnung schreiben.", "Aufgabe", "Rechnung schreiben.")
+        check("To-do, Fahrer anrufen.", "Aufgabe", "Fahrer anrufen.")
+        check("Erledigen: Paket abholen.", "Aufgabe", "Paket abholen.")
+        check("Aufgabe – Ölwechsel planen.", "Aufgabe", "Ölwechsel planen.")
+    }
+
+    @Test fun shopping() {
+        check("Einkaufen: Milch, Brot und Eier.", "Einkauf", "Milch, Brot und Eier.")
+        check("Einkaufsliste. Kaffee.", "Einkauf", "Kaffee.")
+    }
+
+    @Test fun appointment() {
+        check("Termin am Dienstag um 10 Uhr beim Zahnarzt.", "Termin", "Am Dienstag um 10 Uhr beim Zahnarzt.")
+    }
+
+    @Test fun other() {
+        check("Morgen früh die Lieferung prüfen.", "Sonstiges", "Morgen früh die Lieferung prüfen.")
+        check("Ideen sammeln für das Fest.", "Sonstiges", "Ideen sammeln für das Fest.")    // „Ideen“ ist nicht „Idee“
+        check("Termine abstimmen.", "Sonstiges", "Termine abstimmen.")
+        check("(nichts erkannt)", "", "(nichts erkannt)")       // Stille bekommt keine Kategorie
+        check("Die Lieferung kommt morgen.", "Sonstiges", "Die Lieferung kommt morgen.")
+        check("Dienstag Termin beim Arzt.", "Sonstiges", "Dienstag Termin beim Arzt.")
+        check("", "Sonstiges", "")
+    }
+
+    @Test fun articlesAndFillersBeforeKeyword() {
+        check("Die Idee, wir bauen ein zweites Lager.", "Idee", "Wir bauen ein zweites Lager.")
+        check("Eine neue Aufgabe: Fahrer einweisen.", "Aufgabe", "Fahrer einweisen.")
+        check("Also, Termin am Freitag.", "Termin", "Am Freitag.")
+        check("Äh, einkaufen Butter.", "Einkauf", "Butter.")
+    }
+
+    @Test fun keywordOnlyKeepsText() {
+        check("Idee.", "Idee", "Idee.")
+    }
+}

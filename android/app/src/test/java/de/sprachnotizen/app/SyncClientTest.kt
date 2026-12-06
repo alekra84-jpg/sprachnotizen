@@ -3,6 +3,7 @@ package de.sprachnotizen.app
 import de.sprachnotizen.app.proto.Crypto
 import de.sprachnotizen.app.proto.FrameParser
 import de.sprachnotizen.app.proto.Proto
+import de.sprachnotizen.app.sync.OutgoingText
 import de.sprachnotizen.app.sync.ProtoException
 import de.sprachnotizen.app.sync.RemoteNote
 import de.sprachnotizen.app.sync.SyncClient
@@ -30,6 +31,7 @@ class FakeRecorder(
     var acceptPairing: Boolean = true,
     var failAfterBytes: Int = -1,                // Verbindungsabbruch simulieren
     var leakOtherProfile: Boolean = false,       // fehlerhafter Rekorder: bietet auch fremde Notizen an
+    var putTextSupported: Boolean = false,       // vor Phase 5: not_implemented
 ) : Transport {
     private val parser = FrameParser()
     private val out = ArrayDeque<ByteArray>()
@@ -37,6 +39,7 @@ class FakeRecorder(
     private var authed: String? = null
     var candidate: Pair<String, Pair<ByteArray, String>>? = null
     val acked = mutableListOf<String>()
+    val texts = mutableMapOf<String, String>()
     var sentAudio = 0
     var timeSet = 0L
 
@@ -104,6 +107,9 @@ class FakeRecorder(
                 out.addLast(Proto.encode(Proto.AUDIO_DATA, seq, b.array()))
             }
             Proto.ACK_AUDIO -> { acked += r.getString("id"); reply(type or Proto.RESP, seq, JSONObject().put("ok", true)) }
+            Proto.PUT_TEXT -> if (!putTextSupported) err(seq, "not_implemented") else {
+                texts[r.getString("id")] = r.getString("text"); reply(type or Proto.RESP, seq, JSONObject().put("ok", true))
+            }
             Proto.BYE -> reply(type or Proto.RESP, seq, JSONObject().put("ok", true))
             else -> err(seq, "unknown_command")
         }
@@ -153,6 +159,34 @@ class SyncClientTest {
         assertEquals(listOf("w1"), r.acked)
         assertEquals(1, res.transferred)
         assertEquals(1, res.rejected)
+    }
+
+    private class Outbox(val queue: List<OutgoingText>) : SyncListener {
+        val confirmed = mutableListOf<String>()
+        override fun audioReceived(note: RemoteNote, file: File) = true
+        override fun textsToSend() = queue
+        override fun textSent(id: String) { confirmed += id }
+    }
+
+    @Test fun textsAreSentFirstAndConfirmed() {
+        val r = FakeRecorder(pairs = mutableMapOf(work.deviceId to (secret to "work")), putTextSupported = true)
+        val l = Outbox(listOf(OutgoingText("w0", "Reifen wechseln.", "Aufgabe"), OutgoingText("w9", "Milch.", "Einkauf")))
+        val res = client(r).run(l)
+        assertEquals(listOf("w0", "w9"), l.confirmed)
+        assertEquals("Reifen wechseln.", r.texts["w0"])
+        assertEquals(2, res.textsSent)
+    }
+
+    @Test fun textsStayQueuedWhenRecorderCannotTakeThem() {
+        val r = FakeRecorder(
+            pairs = mutableMapOf(work.deviceId to (secret to "work")),
+            notes = mutableListOf(Triple("w1", "work", audioW))
+        )
+        val l = Outbox(listOf(OutgoingText("w0", "Text", "Sonstiges")))
+        val res = client(r).run(l)
+        assertEquals(emptyList<String>(), l.confirmed)     // bleibt in der Warteschlange
+        assertEquals(0, res.textsSent)
+        assertEquals(1, res.transferred)                   // Abgleich läuft trotzdem weiter
     }
 
     @Test fun rejectedPairingStops() {

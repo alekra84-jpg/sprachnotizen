@@ -41,6 +41,9 @@ import de.sprachnotizen.app.data.Prefs
 import de.sprachnotizen.app.proto.Crypto
 import de.sprachnotizen.app.sync.SyncService
 import de.sprachnotizen.app.sync.SyncState
+import de.sprachnotizen.app.data.NoteStatus
+import de.sprachnotizen.app.transcribe.TranscribeState
+import de.sprachnotizen.app.transcribe.Transcription
 import de.sprachnotizen.app.usb.UsbTransport
 
 val WORK = Color(0xFF2F7DF6)
@@ -65,8 +68,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        db = NotesDb(this)
+        db = NotesDb.get(this)
         de.sprachnotizen.app.whisper.ModelStore.dir(this)   // Modellordner anlegen (Weg B: per USB hineinkopieren)
+        Transcription.resumeIfNeeded(this)                  // nach Neustart/Absturz weiter umwandeln
         ContextCompat.registerReceiver(this, permReceiver, IntentFilter(ACTION_USB_PERMISSION), ContextCompat.RECEIVER_NOT_EXPORTED)
         setContent { App() }
         handleUsbIntent(intent)
@@ -223,7 +227,8 @@ class MainActivity : ComponentActivity() {
     private fun Notes(profile: String, accent: Color, onSettings: () -> Unit) {
         val sync by SyncState.state.collectAsState()
         var notes by remember { mutableStateOf(db.all(profile)) }
-        LaunchedEffect(sync.revision) { notes = db.all(profile) }
+        val tr by TranscribeState.ui.collectAsState()
+        LaunchedEffect(sync.revision, tr.revision) { notes = db.all(profile) }
         var toDelete by remember { mutableStateOf<Note?>(null) }
         val now = System.currentTimeMillis() / 1000
 
@@ -394,11 +399,24 @@ class MainActivity : ComponentActivity() {
                     Spacer(Modifier.width(14.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(DayGroup.time(n.created), color = DIM, fontSize = 16.sp)
-                    if (n.status == "done" && n.text.isNotEmpty()) {
-                        Text(n.text, color = Color.White, fontSize = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    } else {
-                        Text("Aufnahme ${DayGroup.duration(n.durationMs)} – Text folgt mit Phase 4", color = DIM, fontSize = 17.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${DayGroup.time(n.created)} · ${DayGroup.duration(n.durationMs)}", color = DIM, fontSize = 16.sp)
+                        if (NoteStatus.hasText(n.status) && n.category.isNotEmpty()) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(n.category, color = accent, fontSize = 15.sp)
+                        }
+                    }
+                    when (n.status) {
+                        NoteStatus.DONE, NoteStatus.SENT ->
+                            Text(n.text, color = Color.White, fontSize = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        NoteStatus.FAILED ->
+                            Text(n.error.ifEmpty { "Umwandlung fehlgeschlagen" }, color = Color(0xFFFF6B6B), fontSize = 17.sp)
+                        else -> {
+                            Text("wird umgewandelt …", color = DIM, fontSize = 17.sp)
+                            if (n.status == NoteStatus.WORKING) LinearProgressIndicator(
+                                color = accent, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                            )
+                        }
                     }
                 }
             }

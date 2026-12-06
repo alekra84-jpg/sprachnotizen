@@ -30,7 +30,13 @@ interface SyncListener {
     /** Aufnahme vollständig auf dem Handy. Rückgabe true = gespeichert, dann wird sie bestätigt (ACK) */
     fun audioReceived(note: RemoteNote, file: File): Boolean
     fun alreadyHave(id: String): Boolean = false
+    /** Fertige Texte, die an den Rekorder zurückgehen (Warteschlange) */
+    fun textsToSend(): List<OutgoingText> = emptyList()
+    /** Rekorder hat den Text bestätigt: Audio darf weg */
+    fun textSent(id: String) {}
 }
+
+data class OutgoingText(val id: String, val text: String, val category: String)
 
 data class SyncIdentity(val deviceId: String, val secret: ByteArray, val profile: String, val name: String)
 
@@ -54,7 +60,9 @@ class SyncClient(
     private val b64e = Base64.getEncoder()
     private val b64d = Base64.getDecoder()
 
-    data class Result(val transferred: Int, val recorderSerial: String, val firmware: String, val rejected: Int = 0)
+    data class Result(
+        val transferred: Int, val recorderSerial: String, val firmware: String, val rejected: Int = 0, val textsSent: Int = 0,
+    )
 
     fun run(l: SyncListener): Result {
         l.status("Verbinde mit Rekorder …")
@@ -70,6 +78,7 @@ class SyncClient(
 
         authenticate(l)
         json(Proto.SET_TIME, JSONObject().put("unix", now()))
+        val sent = sendTexts(l)
 
         val list = json(Proto.LIST_PENDING, JSONObject()).getJSONArray("notes")
         val offered = (0 until list.length()).map {
@@ -98,7 +107,28 @@ class SyncClient(
         }
         runCatching { json(Proto.BYE, JSONObject()) }
         l.status(if (done == 0) "Abgleich fertig, nichts Neues" else "✓ $done Aufnahme${if (done == 1) "" else "n"} übertragen")
-        return Result(done, serial, fw, rejected)
+        return Result(done, serial, fw, rejected, sent)
+    }
+
+    /**
+     * Warteschlange zuerst: fertige Texte per PUT_TEXT zurück. Kennt die Firmware PUT_TEXT noch nicht
+     * (vor Phase 5: „not_implemented“), bleiben die Texte für den nächsten Abgleich liegen.
+     */
+    private fun sendTexts(l: SyncListener): Int {
+        val queue = l.textsToSend()
+        var sent = 0
+        for (t in queue) {
+            l.status("Sende Text ${sent + 1} von ${queue.size} …")
+            try {
+                json(Proto.PUT_TEXT, JSONObject().put("id", t.id).put("text", t.text).put("category", t.category))
+            } catch (e: ProtoException) {
+                if (e.code == "timeout") throw e
+                break       // not_implemented, not_found …: später erneut
+            }
+            l.textSent(t.id)
+            sent++
+        }
+        return sent
     }
 
     private fun pair(l: SyncListener) {

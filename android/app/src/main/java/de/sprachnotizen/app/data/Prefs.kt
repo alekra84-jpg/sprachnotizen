@@ -39,4 +39,19 @@ class Prefs(context: Context) {
     var lastSync: Long
         get() = sp.getLong("last_sync", 0)
         set(v) = sp.edit().putLong("last_sync", v).apply()
+
+    /** Gewähltes Whisper-Modell (Dateiname); null = automatisch (small, sonst base, sonst das erste vorhandene) */
+    var model: String?
+        get() = sp.getString("model", null)
+        set(v) = sp.edit().putString("model", v).apply()
+
+    /** Stand der Kategorie-Erkennung, mit dem die gespeicherten Notizen eingeordnet sind */
+    var categorizerVersion: Int
+        get() = sp.getInt("categorizer_version", 1)
+        set(v) = sp.edit().putInt("categorizer_version", v).apply()
+
+    /** Whisper-Threads; 0 = automatisch (Anzahl großer CPU-Kerne, 2–6) */
+    var threads: Int
+        get() = sp.getInt("threads", 0)
+        set(v) = sp.edit().putInt("threads", v).apply()
 }

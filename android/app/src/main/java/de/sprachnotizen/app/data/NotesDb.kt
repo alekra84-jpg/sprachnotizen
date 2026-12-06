@@ -2,15 +2,23 @@ package de.sprachnotizen.app.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
+/** Verarbeitungsstand einer Notiz (Phase 4). */
+object NoteStatus {
+    const val WAITING = "WARTET"            // Audio auf dem Handy, Umwandlung steht aus
+    const val WORKING = "IN_ARBEIT"         // Whisper läuft gerade
+    const val DONE = "FERTIG"               // Text liegt vor, noch nicht beim Rekorder
+    const val SENT = "ZURUECKGESENDET"      // Rekorder hat den Text bestätigt
+    const val FAILED = "FEHLER"             // z. B. falsches Audioformat; Audio bleibt erhalten
+
+    fun hasText(s: String) = s == DONE || s == SENT
+}
+
 /**
- * Notizen auf dem Handy. Das Handy ist die führende Quelle (Phase 5: Änderungen gehen zum Rekorder).
- *
- * status: "audio"        – Aufnahme vom Rekorder geholt, Transkription steht aus (Phase 4)
- *         "transcribing" – wird gerade abgeschrieben
- *         "done"         – Text liegt vor
+ * Notizen auf dem Handy. id = Notiz-ID des Rekorders (recorderNoteId), created = Aufnahmezeit (recordedAt).
  * source: "recorder" | "phone"
  */
 data class Note(
@@ -25,9 +33,11 @@ data class Note(
     val audioPath: String? = null,
     val read: Boolean = false,
     val updated: Long = System.currentTimeMillis(),
+    val error: String = "",
+    val computeMs: Long = 0,    // reine Whisper-Rechenzeit
 )
 
-class NotesDb(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 1) {
+class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -35,12 +45,21 @@ class NotesDb(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 1)
                 id TEXT PRIMARY KEY, created INTEGER NOT NULL, duration_ms INTEGER NOT NULL,
                 profile TEXT NOT NULL, status TEXT NOT NULL, category TEXT NOT NULL DEFAULT '',
                 text TEXT NOT NULL DEFAULT '', source TEXT NOT NULL, audio_path TEXT,
-                read INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL)"""
+                read INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL,
+                error TEXT NOT NULL DEFAULT '', compute_ms INTEGER NOT NULL DEFAULT 0)"""
         )
         db.execSQL("CREATE INDEX notes_created ON notes(created DESC)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            // Phase 3 -> 4: Statuswerte umbenennen, Fehlertext und Rechenzeit ergänzen
+            db.execSQL("ALTER TABLE notes ADD COLUMN error TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE notes ADD COLUMN compute_ms INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE notes SET status = '${NoteStatus.WAITING}' WHERE status IN ('audio', 'transcribing')")
+            db.execSQL("UPDATE notes SET status = '${NoteStatus.DONE}' WHERE status = 'done'")
+        }
+    }
 
     fun upsert(n: Note) {
         val v = ContentValues().apply {
@@ -48,6 +67,7 @@ class NotesDb(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 1)
             put("profile", n.profile); put("status", n.status); put("category", n.category)
             put("text", n.text); put("source", n.source); put("audio_path", n.audioPath)
             put("read", if (n.read) 1 else 0); put("updated", n.updated)
+            put("error", n.error); put("compute_ms", n.computeMs)
         }
         writableDatabase.insertWithOnConflict("notes", null, v, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -63,18 +83,75 @@ class NotesDb(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 1)
     fun exists(id: String): Boolean =
         readableDatabase.rawQuery("SELECT 1 FROM notes WHERE id = ?", arrayOf(id)).use { it.moveToFirst() }
 
-    fun all(profile: String): List<Note> =
+    fun get(id: String): Note? = query("WHERE id = ?", arrayOf(id)).firstOrNull()
+
+    fun all(profile: String): List<Note> = query("WHERE profile = ? ORDER BY created DESC", arrayOf(profile))
+
+    /** Älteste wartende Notiz (gleich welches Profil). */
+    fun nextWaiting(): Note? = query("WHERE status = ? ORDER BY created ASC LIMIT 1", arrayOf(NoteStatus.WAITING)).firstOrNull()
+
+    fun count(vararg status: String): Int =
         readableDatabase.rawQuery(
-            "SELECT id, created, duration_ms, profile, status, category, text, source, audio_path, read, updated " +
-                "FROM notes WHERE profile = ? ORDER BY created DESC", arrayOf(profile)
-        ).use { c ->
-            buildList {
-                while (c.moveToNext()) add(
-                    Note(
-                        c.getString(0), c.getLong(1), c.getLong(2), c.getString(3), c.getString(4),
-                        c.getString(5), c.getString(6), c.getString(7), c.getString(8), c.getInt(9) != 0, c.getLong(10)
-                    )
-                )
+            "SELECT COUNT(*) FROM notes WHERE status IN (${status.joinToString(",") { "?" }})", status.map { it }.toTypedArray()
+        ).use { it.moveToFirst(); it.getInt(0) }
+
+    /** Fertige Texte des Profils, die noch an den Rekorder müssen (Warteschlange für PUT_TEXT). */
+    fun unsent(profile: String): List<Note> =
+        query("WHERE profile = ? AND status = ? AND source = 'recorder' ORDER BY created ASC", arrayOf(profile, NoteStatus.DONE))
+
+    fun setStatus(id: String, status: String, error: String = "") = update(id, ContentValues().apply {
+        put("status", status); put("error", error)
+    })
+
+    fun setText(id: String, text: String, category: String, computeMs: Long) = update(id, ContentValues().apply {
+        put("status", NoteStatus.DONE); put("text", text); put("category", category)
+        put("compute_ms", computeMs); put("error", "")
+    })
+
+    /** Kategorie neu bestimmen (nach verbesserter Erkennung): nur Notizen mit „Sonstiges“ oder ohne Kategorie. */
+    fun recategorize(f: (String) -> Pair<String, String>): Int {
+        var n = 0
+        for (note in query("WHERE status IN (?, ?) AND category IN ('Sonstiges', '')", arrayOf(NoteStatus.DONE, NoteStatus.SENT))) {
+            val (cat, text) = f(note.text)
+            if (cat != note.category || text != note.text) {
+                update(note.id, ContentValues().apply { put("category", cat); put("text", text) }); n++
             }
         }
+        return n
+    }
+
+    /** Nach Absturz/Neustart: halb bearbeitete Notizen wieder einreihen. */
+    fun resetWorking() = writableDatabase.execSQL(
+        "UPDATE notes SET status = ? WHERE status = ?", arrayOf(NoteStatus.WAITING, NoteStatus.WORKING)
+    )
+
+    /** Rekorder hat den Text bestätigt: Status setzen, WAV-Kopie löschen. */
+    fun markSent(id: String) {
+        get(id)?.audioPath?.let { java.io.File(it).delete() }
+        update(id, ContentValues().apply { put("status", NoteStatus.SENT); putNull("audio_path") })
+    }
+
+    private fun update(id: String, v: ContentValues) {
+        v.put("updated", System.currentTimeMillis())
+        writableDatabase.update("notes", v, "id = ?", arrayOf(id))
+    }
+
+    private fun query(where: String, args: Array<String>): List<Note> =
+        readableDatabase.rawQuery(
+            "SELECT id, created, duration_ms, profile, status, category, text, source, audio_path, read, updated, error, compute_ms " +
+                "FROM notes $where", args
+        ).use { c -> buildList { while (c.moveToNext()) add(c.toNote()) } }
+
+    private fun Cursor.toNote() = Note(
+        getString(0), getLong(1), getLong(2), getString(3), getString(4), getString(5), getString(6), getString(7),
+        getString(8), getInt(9) != 0, getLong(10), getString(11), getLong(12)
+    )
+
+    companion object {
+        @Volatile private var instance: NotesDb? = null
+        /** Eine gemeinsame Instanz für Oberfläche, Abgleich und Umwandlung. */
+        fun get(ctx: Context): NotesDb = instance ?: synchronized(this) {
+            instance ?: NotesDb(ctx.applicationContext).also { instance = it }
+        }
+    }
 }
