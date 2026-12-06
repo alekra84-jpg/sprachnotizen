@@ -11,7 +11,7 @@ offline, vor jeder Werkzeug-Installation und vor dem Flashen fragen.
 | 1 Inbetriebnahme | ✓ am Gerät getestet | `docs/phase1-test.md`, `docs/hardware.md` |
 | 2 Aufnahme + Oberfläche, Profile, Standby-Uhr | ✓ am Gerät getestet | `docs/phase2-test.md` |
 | 3 USB-Protokoll, Kopplung, Android-App (nur Audio holen) | ✓ mit Privathandy getestet (06.12.), Abbruch bei langer Aufnahme offen | `docs/phase3-test.md`, `docs/protocol.md` |
-| 7 (vorgezogen) Stromsparen, Firmware 0.3.3 | Aufwachen ✓ am Gerät getestet (06.12.), **Laufzeit noch nicht gemessen** | `docs/laufzeit.md` |
+| 7 (vorgezogen) Stromsparen, Firmware 0.3.4 | Aufwachen ✓ am Gerät getestet (06.12.), **Laufzeit noch nicht gemessen** | `docs/laufzeit.md` |
 | 4 Whisper, 5 Texte zurück, 6 BLE | offen | |
 
 Firmware 0.3.0 hielt im Ruhezustand nur ca. 14 h (~70 mA). 0.3.1 soll das beheben (Leichtschlaf,
@@ -26,7 +26,7 @@ seriell `power`.
    auf 1 statt 2; Vollständigkeit der Aufnahmen erst mit der App prüfbar.
 2. Akkulaufzeit messen (`docs/laufzeit.md`, Messung 2 eintragen).
 3. ~~Phase-3-Testliste mit dem Privathandy~~ erledigt 06.12. (`docs/phase3-test.md`). Offen: Test 9 mit 1-min-Aufnahme,
-   Einschaltknacken am Aufnahmeanfang, Arbeitshandy.
+   Arbeitshandy. Einschaltknacken + Piep in der Aufnahme mit 0.3.4 behoben.
 4. Danach Phase 4 (Whisper offline in der App).
 
 ## Werkzeuge und Eigenheiten

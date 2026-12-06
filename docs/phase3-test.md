@@ -73,3 +73,10 @@ Laut Nutzer alle Tests in Ordnung. Aus Handy-Log und App-Daten nachvollzogen:
   Knack:** erste 50 ms voll ausgesteuert (32767), klingt in ca. 150 ms ab. Vermutlich Einschaltknacken
   der Codecs, die seit 0.3.1 erst bei Tastendruck eingeschaltet werden.
 - Vorher installierte App (29.11.) war anders signiert → deinstalliert, ab jetzt Debug-Schlüssel dieses PCs.
+- **Behoben in Firmware 0.3.4** (`firmware/main/audio.c`), geprüft an 2 Aufnahmen über die App:
+  - Einschaltknacken: Hochpass 80 Hz + nach frischem Einschalten der Codecs 70 ms stumm, 20 ms einblenden
+    → Anfang jetzt max. 60 (vorher 32767).
+  - Bestätigungspiep (1200 Hz, 90 ms) übersteuerte jede Aufnahme bei ca. 0,4 s → wird ausgeblendet,
+    Log „Piep ausgeblendet: 368–493 ms“. Dort jetzt 0.
+  - Noch sichtbar: kurzer Klick (ca. 2 ms, Vollausschlag) ganz am Ende einer 0,9-s-Aufnahme –
+    vermutlich das mechanische Loslassen von Key3. Bei der 3,7-s-Aufnahme nicht.

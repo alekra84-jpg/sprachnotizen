@@ -37,6 +37,51 @@ static float s_gain_db = 36.0f;   /* Phase 1: bei 30 dB nur ca. 5 % Pegel */
 static bool s_open;
 #define IDLE_CLOSE_MS 3000
 
+/* Einschaltknacken: Nach dem Einschalten der Codecs springt das Mikrofonsignal ca. 10–40 ms auf
+ * Vollausschlag und klingt dann über ca. 200 ms tieffrequent aus (Mikrofon-Vorspannung + Eingangs-
+ * filter des ES7210). Abhilfe: Hochpass 80 Hz (Sprache bleibt, Ausklingen/Rumpeln weg) und – nur
+ * wenn die Codecs gerade erst eingeschaltet wurden – die ersten 70 ms stumm, dann 20 ms einblenden. */
+#define HPF_HZ          80.0f
+#define WARMUP_MUTE_MS  70
+#define WARMUP_FADE_MS  20
+static bool s_fresh_open;          /* Codecs wurden für diese Aufnahme neu eingeschaltet */
+
+/* Bestätigungspiep während der Aufnahme: Er übersteuert das Mikrofon (ca. 90 ms bei 0,4 s).
+ * play_tone() merkt sich Beginn/Ende (ms seit Start, 32 Bit = atomar), rec_task blendet die
+ * Aufnahme ab Piep-Beginn aus, bis der Piep vorbei ist UND das Mikrofon 15 ms lang nichts Lautes
+ * mehr hört (Lautsprecher-/Mikrofonverzögerung). Ausblenden 5 ms, Einblenden 10 ms. */
+#define BEEP_PLAYING      INT32_MAX
+#define BEEP_HOT_LEVEL    8000          /* Rohpegel, ab dem der Piep im Mikrofon "laut" ist */
+#define BEEP_TAIL_MS      30            /* nach Piep-Ende mindestens so lange stumm */
+#define BEEP_HOT_HOLD_MS  15            /* nach dem letzten lauten Sample stumm */
+#define BEEP_SEARCH_MS    150           /* bis so lange nach Piep-Ende nach lauten Samples suchen */
+static volatile int32_t s_beep_start_ms, s_beep_end_ms;   /* 0 = kein Piep in dieser Aufnahme */
+
+static inline int32_t now_ms(void) { return (int32_t)(esp_timer_get_time() / 1000); }
+
+typedef struct { float b0, b1, b2, a1, a2, x1, x2, y1, y2; } biquad_t;
+
+static void hpf_init(biquad_t *f, float fc, float fs)
+{
+    /* Butterworth-Hochpass 2. Ordnung (RBJ-Kochbuch, Q = 1/sqrt(2)) */
+    float w0 = 2.0f * (float)M_PI * fc / fs, c = cosf(w0), alpha = sinf(w0) / (2.0f * 0.70710678f);
+    float a0 = 1.0f + alpha;
+    f->b0 = (1.0f + c) / 2.0f / a0;
+    f->b1 = -(1.0f + c) / a0;
+    f->b2 = f->b0;
+    f->a1 = -2.0f * c / a0;
+    f->a2 = (1.0f - alpha) / a0;
+    f->x1 = f->x2 = f->y1 = f->y2 = 0.0f;
+}
+
+static inline float hpf_run(biquad_t *f, float x)
+{
+    float y = f->b0 * x + f->b1 * f->x1 + f->b2 * f->x2 - f->a1 * f->y1 - f->a2 * f->y2;
+    f->x2 = f->x1; f->x1 = x;
+    f->y2 = f->y1; f->y1 = y;
+    return y;
+}
+
 /* Codecs + Verstärker einschalten (Aufruf mit s_lock). Ca. 30–60 ms. */
 static esp_err_t codecs_open(void)
 {
@@ -72,6 +117,17 @@ static void rec_task(void *arg)
     int16_t *mono = heap_caps_malloc(CHUNK_FRAMES * sizeof(int16_t), MALLOC_CAP_INTERNAL);
     bool first = true;
     int pk_l = 0, pk_r = 0, pk_n = 0;
+    biquad_t hpf;
+    hpf_init(&hpf, HPF_HZ, SAMPLE_RATE);
+    const uint32_t mute_n = s_fresh_open ? WARMUP_MUTE_MS * SAMPLE_RATE / 1000 : 0;
+    const uint32_t fade_n = s_fresh_open ? WARMUP_FADE_MS * SAMPLE_RATE / 1000 : 0;
+    uint32_t pos = 0;                  /* Samples seit Aufnahmebeginn */
+    float gain = 1.0f;                 /* Piep-Ausblendung, gleitend */
+    const uint32_t hot_hold = BEEP_HOT_HOLD_MS * SAMPLE_RATE / 1000;
+    uint32_t last_hot = 0;
+    bool have_hot = false;
+    uint32_t mute_from = 0, mute_to = 0;
+    bool muting = false, beep_logged = false;
 
     while (s_rec_run) {
         int ret = esp_codec_dev_read(s_mic, buf, CHUNK_FRAMES * 2 * sizeof(int16_t));
@@ -85,10 +141,48 @@ static void rec_task(void *arg)
             first = false;
         }
         int ml = 0, mr = 0;
+        const int32_t t_read = now_ms();   /* ungefähr Zeitpunkt des letzten Samples im Block */
+        const int32_t bs = s_beep_start_ms, be = s_beep_end_ms;
         for (int i = 0; i < CHUNK_FRAMES; i++) {
             int l = buf[2 * i], r = buf[2 * i + 1];
             /* Phase 1: beide Mikrofone mitteln. Phase 2: ESP-SR AFE (Rauschunterdrückung) prüfen. */
-            mono[i] = (int16_t)((l + r) / 2);
+            int raw = (l + r) / 2;
+            float y = hpf_run(&hpf, (float)raw);
+            if (pos < mute_n) y = 0.0f;
+            else if (pos < mute_n + fade_n) y *= (float)(pos - mute_n) / (float)fade_n;
+
+            /* Piep ausblenden. Die Sample-Zeit wird eher zu spät geschätzt (Eingangsverzögerung),
+             * daher beginnt das Ausblenden sicher nicht nach dem Piep. */
+            bool in_beep = false;
+            if (bs) {
+                int32_t t = t_read - (int32_t)((CHUNK_FRAMES - 1 - i) * 1000 / SAMPLE_RATE);
+                bool playing = (be == BEEP_PLAYING);
+                if (t >= bs && (playing || t <= be + BEEP_SEARCH_MS) && abs(raw) > BEEP_HOT_LEVEL) {
+                    last_hot = pos;
+                    have_hot = true;
+                }
+                in_beep = t >= bs && (playing || t <= be + BEEP_TAIL_MS ||
+                                      (have_hot && pos - last_hot < hot_hold));
+            }
+            if (in_beep) {
+                if (!muting) { muting = true; mute_from = pos; }
+                mute_to = pos;
+                gain -= 1.0f / (5 * SAMPLE_RATE / 1000);
+                if (gain < 0.0f) gain = 0.0f;
+            } else if (gain < 1.0f) {
+                gain += 1.0f / (10 * SAMPLE_RATE / 1000);
+                if (gain > 1.0f) gain = 1.0f;
+            }
+            y *= gain;
+            if (muting && !in_beep && !beep_logged) {
+                beep_logged = true;
+                ESP_LOGI(TAG, "Piep ausgeblendet: %lu–%lu ms der Aufnahme",
+                         (unsigned long)(mute_from * 1000 / SAMPLE_RATE), (unsigned long)(mute_to * 1000 / SAMPLE_RATE));
+            }
+            pos++;
+            if (y > 32767.0f) y = 32767.0f;
+            else if (y < -32768.0f) y = -32768.0f;
+            mono[i] = (int16_t)lrintf(y);
             if (abs(l) > ml) ml = abs(l);
             if (abs(r) > mr) mr = abs(r);
         }
@@ -116,6 +210,7 @@ esp_err_t audio_rec_start(const char *path, int64_t t_press_us)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (s_info.recording) { xSemaphoreGive(s_lock); return ESP_ERR_INVALID_STATE; }
+    s_fresh_open = !s_open;
     if (codecs_open() != ESP_OK) {
         ESP_LOGE(TAG, "Codecs lassen sich nicht einschalten");
         xSemaphoreGive(s_lock);
@@ -134,6 +229,8 @@ esp_err_t audio_rec_start(const char *path, int64_t t_press_us)
 
     memset(&s_info, 0, sizeof(s_info));
     strlcpy(s_info.path, path, sizeof(s_info.path));
+    s_beep_start_ms = 0;
+    s_beep_end_ms = 0;
     s_info.recording = true;
     s_t_press = t_press_us;
     s_rec_run = true;
@@ -197,6 +294,12 @@ static void play_tone(uint16_t freq, uint16_t ms)
     const int frames = SAMPLE_RATE * ms / 1000;
     int16_t buf[CHUNK_FRAMES * 2];
     const int fade = SAMPLE_RATE / 200; /* 5 ms Ein-/Ausblenden gegen Knacken */
+    const bool rec = s_info.recording;
+    if (rec) {                          /* Reihenfolge: erst "läuft", dann Beginn (rec_task liest bs zuerst) */
+        s_beep_end_ms = BEEP_PLAYING;
+        int32_t t = now_ms();
+        s_beep_start_ms = t ? t : 1;
+    }
     for (int done = 0; done < frames; ) {
         int n = frames - done < CHUNK_FRAMES ? frames - done : CHUNK_FRAMES;
         for (int i = 0; i < n; i++) {
@@ -211,6 +314,7 @@ static void play_tone(uint16_t freq, uint16_t ms)
         if (r != ESP_CODEC_DEV_OK) ESP_LOGE(TAG, "Lautsprecher-Schreibfehler %d", r);
         done += n;
     }
+    if (rec) s_beep_end_ms = now_ms();   /* letzter Block übergeben; hörbar evtl. noch kurz länger */
 }
 
 static void play_file(const char *path)
