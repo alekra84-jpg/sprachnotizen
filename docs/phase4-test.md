@@ -1,0 +1,42 @@
+# Phase 4 – Whisper in der App
+
+Vorgabe: Projektbeschreibung „Whisper-Transkription auf zwei Handys“ (liegt beim Nutzer), Abschnitt 7.
+
+## Schritt 1: whisper.cpp per NDK – Messung 06.12.2026
+
+- whisper.cpp **v1.9.6** als Submodul `android/app/src/main/cpp/whisper.cpp`, eigene CMake-Datei
+  (`android/app/src/main/cpp/CMakeLists.txt`): immer `-O3`, nur arm64-v8a, `armv8.2-a+dotprod+fp16`, ohne OpenMP.
+- JNI: `whisper_jni.cpp` + `WhisperLib.kt` (`initContext`, `transcribe`, `freeContext`, `systemInfo`).
+- Werkzeuge am PC: NDK r30 (30.0.16248370), CMake 4.1.2 im Android-SDK.
+- Modelle aus Hugging Face `ggerganov/whisper.cpp`, SHA-256:
+  - `ggml-base-q5_1.bin` (59,7 MB) `422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898`
+  - `ggml-small-q5_1.bin` (190,1 MB) `ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb`
+- Test: `src/androidTest/assets/test_de.wav` (9,3 s, Windows-Stimme „Hedda“, 16 kHz mono).
+  Ausführen **ohne** `connectedAndroidTest` (deinstalliert die App samt Kopplung und Notizen):
+
+  ```
+  adb install -r app/build/outputs/apk/debug/app-debug.apk
+  adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  adb push ggml-*.bin /sdcard/Android/data/de.sprachnotizen.app/files/models/   # Ordner vorher von der App anlegen lassen
+  adb shell am instrument -w -r -e threads 2,4,5,6 -e class de.sprachnotizen.app.whisper.WhisperSpeedTest de.sprachnotizen.app.test/androidx.test.runner.AndroidJUnitRunner
+  ```
+
+### Privathandy Pixel 8 Pro (Tensor G3), reine Rechenzeit, 9,3 s Audio
+
+CPU-Merkmale laut ggml: NEON, ARM_FMA, FP16_VA, DOTPROD, REPACK.
+
+| Modell | 2 Threads | 4 Threads | 5 Threads | 6 Threads | Laden |
+|---|---|---|---|---|---|
+| base-q5_1 | 4,2 s (0,45×) | **3,2 s (0,34×)** | 4,5 s (0,49×) | 3,8 s (0,41×) | 0,1 s |
+| small-q5_1 | 14,2 s (1,52×) | **9,0 s (0,96×)** | 10,5 s (1,12×) | 10,7 s (1,14×) | 0,2 s |
+
+Erkannt (small; base gleich, nur mit Komma vor „und“):
+„Idee. Morgen früh die Lieferung für Hamburg prüfen. Danach rufe ich Frau Müller an und um 10 Uhr kommt der Techniker.“
+
+- Satzzeichen und Großschreibung korrekt, Zahlen als Ziffern. „Idee:“ wird zu „Idee.“ – die
+  Kategorisierung (Schritt 5) muss Satzzeichen nach dem Schlüsselwort ohnehin ignorieren.
+- Abnahme „20-s-Notiz in unter 30 s“: small mit 4 Threads ≈ 19 s → erfüllt; small ist nach 4.3 Standard (< 1,5× Echtzeit).
+- 4 Threads sind am schnellsten. Die Regel „Anzahl großer Kerne“ ergibt auf dem Pixel 5 (1× X3 + 4× A715)
+  und ist dort langsamer. Einzelmessung, Handy warm; der Geschwindigkeitstest in den Einstellungen (Schritt 6)
+  soll deshalb die Thread-Zahl mitmessen.
+- Arbeitshandy: noch nicht gemessen.

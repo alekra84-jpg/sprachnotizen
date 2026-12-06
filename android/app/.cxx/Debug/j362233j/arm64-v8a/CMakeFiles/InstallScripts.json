@@ -1,0 +1,12 @@
+{
+	"InstallScripts" : 
+	[
+		"C:/Users/TestM/sprachnotizen/android/app/.cxx/Debug/j362233j/arm64-v8a/cmake_install.cmake",
+		"C:/Users/TestM/sprachnotizen/android/app/.cxx/Debug/j362233j/arm64-v8a/whisper.cpp/cmake_install.cmake",
+		"C:/Users/TestM/sprachnotizen/android/app/.cxx/Debug/j362233j/arm64-v8a/whisper.cpp/ggml/cmake_install.cmake",
+		"C:/Users/TestM/sprachnotizen/android/app/.cxx/Debug/j362233j/arm64-v8a/whisper.cpp/ggml/src/cmake_install.cmake",
+		"C:/Users/TestM/sprachnotizen/android/app/.cxx/Debug/j362233j/arm64-v8a/whisper.cpp/ggml/src/ggml-cpu/cmake_install.cmake",
+		"C:/Users/TestM/sprachnotizen/android/app/.cxx/Debug/j362233j/arm64-v8a/whisper.cpp/src/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

@@ -1,0 +1,10 @@
+prefix=C:/Program Files (x86)/sprachnotizen_whisper
+exec_prefix=${prefix}
+libdir=C:/Program Files (x86)/sprachnotizen_whisper/lib
+includedir=C:/Program Files (x86)/sprachnotizen_whisper/include
+
+Name: parakeet
+Description: Port of NVIDIA's Parakeet model in C/C++
+Version: 1.9.6-dev
+Libs: -L${libdir} -lggml -lggml-base -lparakeet
+Cflags: -I${includedir}

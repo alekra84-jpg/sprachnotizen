@@ -1,0 +1,11 @@
+C:\Users\TestM\sprachnotizen\android\app\src\main\cpp\CMakeLists.txt
+C:\Users\TestM\sprachnotizen\android\app\src\main\cpp\whisper.cpp\cmake\build-info.cmake
+C:\Users\TestM\sprachnotizen\android\app\src\main\cpp\whisper.cpp\cmake\parakeet-config.cmake.in
+C:\Users\TestM\sprachnotizen\android\app\src\main\cpp\whisper.cpp\cmake\whisper-config.cmake.in
+C:\Users\TestM\sprachnotizen\android\app\src\main\cpp\whisper.cpp\CMakeLists.txt
+C:\Users\TestM\sprachnotizen\android\app\src\main\cpp\whisper.cpp\ggml\cmake\common.cmake
+C:\Users\TestM\sprachnotizen\android\app\src\main\cpp\whisper.cpp\ggml\cmake\ggml-config.cmake.in
+C:\Users\TestM\sprachnotizen\android\app\src\main\cpp\whisper.cpp\ggml\CMakeLists.txt
+C:\Users\TestM\sprachnotizen\android\app\src\main\cpp\whisper.cpp\ggml\src\CMakeLists.txt
+C:\Users\TestM\sprachnotizen\android\app\src\main\cpp\whisper.cpp\ggml\src\ggml-cpu\CMakeLists.txt
+C:\Users\TestM\sprachnotizen\android\app\src\main\cpp\whisper.cpp\src\CMakeLists.txt

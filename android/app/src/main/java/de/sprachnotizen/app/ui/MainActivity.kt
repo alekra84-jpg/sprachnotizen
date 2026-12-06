@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         db = NotesDb(this)
+        de.sprachnotizen.app.whisper.ModelStore.dir(this)   // Modellordner anlegen (Weg B: per USB hineinkopieren)
         ContextCompat.registerReceiver(this, permReceiver, IntentFilter(ACTION_USB_PERMISSION), ContextCompat.RECEIVER_NOT_EXPORTED)
         setContent { App() }
         handleUsbIntent(intent)
