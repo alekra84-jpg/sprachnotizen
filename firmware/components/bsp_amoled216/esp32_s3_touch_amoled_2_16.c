@@ -642,15 +642,21 @@ bool bsp_display_lock(uint32_t timeout_ms)
 
 esp_err_t bsp_display_panel_sleep(bool sleep)
 {
-    if (panel_handle == NULL) return ESP_ERR_INVALID_STATE;
+    /* Bewusst NICHT esp_lcd_panel_disp_sleep(): Der CO5300-Treiber schickt bei gesetztem Reset-Pin
+     * zusätzlich DSTBON (Tiefschlaf). Danach sind Bildspeicher und Register weg, beim Wecken folgen
+     * Reset + komplette Init-Sequenz (Helligkeit 0xFF, DISPON, 600 ms) -> grünes Aufblitzen und
+     * ca. 0,75 s Verzögerung. Normaler Schlaf (DISPOFF + SLPIN) behält Bild und Helligkeit. */
+    if (io_handle == NULL) return ESP_ERR_INVALID_STATE;
+    const uint32_t QSPI_CMD = 0x02u << 24;
     esp_err_t err;
     if (sleep) {
-        err = esp_lcd_panel_disp_on_off(panel_handle, false);
-        if (err == ESP_OK) err = esp_lcd_panel_disp_sleep(panel_handle, true);
+        err = esp_lcd_panel_io_tx_param(io_handle, QSPI_CMD | (0x28u << 8), NULL, 0);   /* DISPOFF */
+        if (err == ESP_OK) err = esp_lcd_panel_io_tx_param(io_handle, QSPI_CMD | (0x10u << 8), NULL, 0); /* SLPIN */
+        vTaskDelay(pdMS_TO_TICKS(5));
     } else {
-        err = esp_lcd_panel_disp_sleep(panel_handle, false);
+        err = esp_lcd_panel_io_tx_param(io_handle, QSPI_CMD | (0x11u << 8), NULL, 0);   /* SLPOUT */
         vTaskDelay(pdMS_TO_TICKS(120));          /* SLPOUT braucht bis zu 120 ms */
-        if (err == ESP_OK) err = esp_lcd_panel_disp_on_off(panel_handle, true);
+        if (err == ESP_OK) err = esp_lcd_panel_io_tx_param(io_handle, QSPI_CMD | (0x29u << 8), NULL, 0); /* DISPON */
     }
     return err;
 }

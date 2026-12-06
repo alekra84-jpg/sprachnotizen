@@ -63,7 +63,15 @@ void power_display(bool on, int brightness)
         bsp_display_panel_sleep(false);
         bsp_touch_power(true);
         esp_lv_adapter_resume();
-        esp_lv_adapter_refresh_now(lv_display_get_default());
+        /* Das Panel verliert im Tiefschlaf (SLPIN + DSTBON) seinen Bildspeicher und wird beim
+         * Aufwachen neu initialisiert. refresh_now zeichnet nur geänderte Bereiche – darum vorher
+         * den ganzen Bildschirm ungültig machen, sonst bleiben alte/leere Flächen stehen. */
+        lv_display_t *disp = lv_display_get_default();
+        if (bsp_display_lock(500)) {
+            lv_obj_invalidate(lv_display_get_screen_active(disp));
+            bsp_display_unlock();
+        }
+        esp_lv_adapter_refresh_now(disp);
         s_disp_on = true;
         s_stat.display_on_count++;
         s_stat.display_on_since = esp_timer_get_time();

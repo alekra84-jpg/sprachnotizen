@@ -19,7 +19,7 @@ python -m esptool --chip esp32s3 -p COM5 read_flash 0 0x1000000 werksfirmware_ba
 3. Testfirmware flashen:
 
 ```bash
-python -m esptool --chip esp32s3 -p COM5 write_flash 0 sprachnotizen_0.3.1_merged.bin
+python -m esptool --chip esp32s3 -p COM5 write_flash 0 sprachnotizen_0.3.3_merged.bin
 ```
 
 4. Gerät startet neu (sonst einmal ab- und anstecken). Log mitschneiden und dabei die Uhr stellen:
@@ -39,5 +39,5 @@ python -m esptool --chip esp32s3 -p COM5 write_flash 0 werksfirmware_backup.bin
 
 Hinweis: Mit esptool ab Version 5 heißen die Befehle auch `read-flash` / `write-flash`; beide Schreibweisen gehen.
 
-Prüfsumme (SHA-256) von `sprachnotizen_0.3.1_merged.bin`:
-`22367bc3a242546b3b3930384f3fa0fc85ed05257aeb8bdef74304edb1a031c1`
+Prüfsumme (SHA-256) von `sprachnotizen_0.3.3_merged.bin`:
+`083e4ce249908e5caab9e140a8bd22a234fab619ef7232c5315adefefabb7415`

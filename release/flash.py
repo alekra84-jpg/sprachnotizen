@@ -39,12 +39,13 @@ def ports(pid=None):
 
 def wait_for(pid, timeout):
     end = time.time() + timeout
-    while time.time() < end:
+    while True:                      # mindestens einmal suchen, auch bei timeout=0
         found = ports(pid)
         if found:
             return found[0].device
+        if time.time() >= end:
+            return None
         time.sleep(0.3)
-    return None
 
 
 def main():

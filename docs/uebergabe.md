@@ -11,7 +11,7 @@ offline, vor jeder Werkzeug-Installation und vor dem Flashen fragen.
 | 1 Inbetriebnahme | ✓ am Gerät getestet | `docs/phase1-test.md`, `docs/hardware.md` |
 | 2 Aufnahme + Oberfläche, Profile, Standby-Uhr | ✓ am Gerät getestet | `docs/phase2-test.md` |
 | 3 USB-Protokoll, Kopplung, Android-App (nur Audio holen) | gebaut, **am Gerät/Handy noch nicht getestet** | `docs/phase3-test.md`, `docs/protocol.md` |
-| 7 (vorgezogen) Stromsparen, Firmware 0.3.1 | gebaut, **noch nicht getestet** | `docs/laufzeit.md` |
+| 7 (vorgezogen) Stromsparen, Firmware 0.3.3 | Aufwachen ✓ am Gerät getestet (06.12.), **Laufzeit noch nicht gemessen** | `docs/laufzeit.md` |
 | 4 Whisper, 5 Texte zurück, 6 BLE | offen | |
 
 Firmware 0.3.0 hielt im Ruhezustand nur ca. 14 h (~70 mA). 0.3.1 soll das beheben (Leichtschlaf,
@@ -20,9 +20,10 @@ seriell `power`.
 
 ## Als Nächstes
 
-1. Firmware 0.3.1 flashen und prüfen: nach „Display aus“ wecken per PWR, Key3 (Aufnahme vollständig?),
-   Anheben (Uhr). Touch nach dem Aufwachen? Display schwarz? → `firmware/main/power.c`,
-   `firmware/components/bsp_amoled216` (`bsp_display_panel_sleep`, `bsp_touch_power`).
+1. ~~Firmware 0.3.1 flashen und Aufwachen prüfen~~ erledigt 06.12.: PWR, Key3, Anheben wecken mit und
+   ohne Kabel. 0.3.2/0.3.3 beheben unvollständiges Bild und grünes Aufblitzen (Panel-Tiefschlaf). Offen
+   aus dem Test (`docs/laufzeit.md`): Key3-Weckzähler blieb 0; viele IMU-Weckungen; Profil nach Neustart
+   auf 1 statt 2; Vollständigkeit der Aufnahmen erst mit der App prüfbar.
 2. Akkulaufzeit messen (`docs/laufzeit.md`, Messung 2 eintragen).
 3. Phase-3-Testliste mit dem Privathandy (Android 17) abarbeiten; Arbeitshandy-Version noch unbekannt.
 4. Danach Phase 4 (Whisper offline in der App).
@@ -30,11 +31,16 @@ seriell `power`.
 ## Werkzeuge und Eigenheiten
 
 - ESP-IDF **5.5.2**, Build: `cd firmware && idf.py build`. LVGL fest auf 9.6.
+  Auf dem PC installiert unter `C:\Espressif` (Python-Umgebung mit **Python 3.13**, 3.15 geht nicht:
+  `windows-curses` fehlt). Vor `export.ps1` daher Python 3.13 vorn in den PATH:
+  `$env:PATH="$env:LOCALAPPDATA\Python\pythoncore-3.13-64;"+$env:PATH; $env:IDF_TOOLS_PATH='C:\Espressif'; . C:\Espressif\frameworks\esp-idf-v5.5.2\export.ps1`.
+  Nicht aus Git Bash (MSys wird abgelehnt).
 - Logs **nicht** mit `idf.py monitor`: `python tools/serial_log.py [-p COMx] [--settime] [--send <befehl>] -t <s>`.
   Serielle Befehle: `status`, `notes`, `power`, `pmu`, `settime <unix>`, `gain <dB>`, `vol <%>`.
 - **USB ab Firmware 0.3.0 = TinyUSB** (VID 0x303A, PID 0x4021: CDC „Sprachnotizen Log“ + Vendor-Bulk).
   Flashen mit `python tools/flash.py <image>` (1200-Baud-Trick → Download-Modus als USB-Serial-JTAG,
-  PID 0x1001, andere COM-Nummer). Release-Abbild: `esptool merge_bin` aus `firmware/build/flash_args`.
+  PID 0x1001, andere COM-Nummer). Release-Abbild: `cd firmware/build && python -m esptool --chip esp32s3 merge-bin -o <name>_merged.bin @flash_args`.
+  Log-Port war am PC COM6, Download-Modus COM5.
   Notfall: BOOT halten, einstecken, loslassen.
 - Werksfirmware-Sicherung liegt beim Nutzer: `C:\Users\TestM\werksfirmware_backup.bin` (16 MB).
 - Pins (am Gerät bestätigt): Key3 GPIO18, PWR nur über AXP2101 (IRQ GPIO16), IMU INT1/2 GPIO17/21,

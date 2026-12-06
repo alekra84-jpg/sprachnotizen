@@ -5,5 +5,5 @@ Commit bfeb6e6d5737178cdde78b630c8118074da0a657.
 
 Änderungen für Sprachnotizen:
 1. `bsp_display_lock()` gab `esp_err_t` als `bool` zurück (Erfolg = false). Korrigiert.
-2. Neu: `bsp_display_panel_sleep()` – AMOLED-Panel aus und in den Schlafmodus (Stromsparen).
+2. Neu: `bsp_display_panel_sleep()` – AMOLED-Panel aus und in den Schlafmodus (Stromsparen). Sendet DISPOFF+SLPIN / SLPOUT+DISPON direkt, ohne den Tiefschlaf (DSTBON) des CO5300-Treibers – sonst Neu-Init mit grünem Aufblitzen.
 3. Neu: `bsp_touch_power()` – Touch-Controller über die Reset-Leitung stilllegen.

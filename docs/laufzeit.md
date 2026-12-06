@@ -29,6 +29,32 @@ Das entspricht etwa **70 mA im Mittel**. Ursachen (Firmware bis 0.3.0):
 Erwartung im Ruhezustand: wenige mA (Leichtschlaf mit PSRAM, SD-Karte im Leerlauf,
 IMU-Bewegungserkennung). Das muss gemessen werden.
 
+### Test Aufwachen – 06.12.2026 (Firmware 0.3.1, Abbild aus `release/`)
+
+| Prüfung | mit Kabel | ohne Kabel (Leichtschlaf) |
+|---|---|---|
+| PWR weckt | ✓ | ✓ |
+| Key3 aus „Display aus“ → Aufnahme gespeichert | ✓ 4,4 s | ✓ 4,9 s (Vollständigkeit am Gerät nicht prüfbar: keine Wiedergabe) |
+| Anheben → Uhr | ✓ | ✓ |
+| Absturz/Neustart | nein | nein |
+| Kabel ab/an | USB meldet sich selbst wieder an | |
+
+Befunde:
+- **Bild nach dem Aufwachen unvollständig:** unterer Rand nur grün ohne Text, Elemente oben links/rechts
+  fehlen, bis eine Taste gedrückt wird. Ursache: `disp_sleep(true)` schickt beim CO5300 mit Reset-Pin
+  zusätzlich DSTBON (Tiefschlaf) → Bildspeicher weg; beim Wecken Reset + komplette Init-Sequenz (daher
+  die `co5300_spi`-Warnungen zu 3Ah/36h/29h und ca. 0,75 s Verzögerung). `esp_lv_adapter_refresh_now`
+  zeichnet nur geänderte Bereiche.
+  - 0.3.2: `power_display()` invalidiert vor dem Neuzeichnen den ganzen Bildschirm → Bild vollständig ✓,
+    aber kurzes grünes Aufblitzen (Init-Sequenz setzt Helligkeit 0xFF + DISPON, bevor neu gezeichnet ist).
+  - 0.3.3: `bsp_display_panel_sleep()` sendet DISPOFF+SLPIN / SLPOUT+DISPON selbst, ohne DSTBON →
+    keine Neu-Init, kein Aufblitzen, keine `co5300_spi`-Warnungen ✓ (PWR und Anheben, mit/ohne Kabel).
+    Mehrverbrauch Schlaf statt Tiefschlaf: in Messung 2 beachten.
+- Weck-Zähler Key3 blieb 0, obwohl aus „Display aus“ aufgenommen wurde – prüfen, ob die Tastenaufgabe
+  wirklich schläft (PMU-IRQ-Leitung frei?), sonst Abfrage alle 10 ms.
+- Bewegung: 29 Weckungen in 6 min Hantieren, 2 Fehlauslösungen – bei Messung 2 beobachten.
+- Profil stand nach dem Flashen auf 1 statt vorher 2 – wird das Profil beim Neustart nicht übernommen?
+
 ## Messverfahren
 
 Die Firmware schreibt alle 15 Minuten eine Zeile nach `/sdcard/power.csv`:

@@ -60,4 +60,4 @@ void app_post2(app_ev_type_t type, int32_t arg, int32_t arg2);
 void app_post_id(app_ev_type_t type, const char *id);
 
 /* Firmware-Version für Menü und HELLO (Phase 3) */
-#define APP_VERSION "0.3.1"
+#define APP_VERSION "0.3.3"
