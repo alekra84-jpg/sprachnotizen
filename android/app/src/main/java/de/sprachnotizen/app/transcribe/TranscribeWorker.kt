@@ -53,7 +53,8 @@ class TranscribeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         TranscribeState.update { it.copy(running = true, done = 0, total = total) }
         foreground(1, total)
 
-        val threads = prefs.threads.takeIf { it > 0 } ?: WhisperTranscriber.defaultThreads()
+        // Automatisch: schnellste Zahl aus dem Geschwindigkeitstest, sonst Anzahl großer Kerne
+        val threads = prefs.threads.takeIf { it > 0 } ?: prefs.speed(model.name)?.second ?: WhisperTranscriber.defaultThreads()
         try {
             WhisperTranscriber(model, threads).use { w ->
                 while (!isStopped) {

@@ -54,4 +54,11 @@ class Prefs(context: Context) {
     var threads: Int
         get() = sp.getInt("threads", 0)
         set(v) = sp.edit().putInt("threads", v).apply()
+
+    /** Ergebnis des Geschwindigkeitstests je Modell: Echtzeitfaktor und schnellste Thread-Zahl */
+    fun setSpeed(model: String, rtf: Double, threads: Int) =
+        sp.edit().putFloat("rtf_$model", rtf.toFloat()).putInt("rtf_threads_$model", threads).apply()
+
+    fun speed(model: String): Pair<Double, Int>? =
+        if (!sp.contains("rtf_$model")) null else sp.getFloat("rtf_$model", 0f).toDouble() to sp.getInt("rtf_threads_$model", 4)
 }

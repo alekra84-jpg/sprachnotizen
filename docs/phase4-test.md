@@ -79,3 +79,15 @@ Rekorder zeigt noch keinen Text (Phase 5).
 
 Offen in Phase 4: Schritt 6 (Einstellungen: Modellwahl, Geschwindigkeitstest, Threads, Download/Kopieren),
 Bearbeiten/Filter/Suche in der Liste, Test mit beiden Handys und je 10 echten Notizen.
+
+## Schritt 6: Einstellungen – 06.12.2026 (App 0.4.3)
+
+- Modellwahl (small/base), Download von Hugging Face mit Fortschritt, Fortsetzung (Range) und
+  SHA-256-Prüfung, Löschen mit Rückfrage, Hinweis auf USB-Kopie (Weg B).
+- Internetberechtigung nur dafür (einziger Netzzugriff der App, nur auf Knopfdruck).
+- Geschwindigkeitstest mit `assets/speedtest_de.wav` (9,3 s): jedes Modell mit 2/4/5/6 Threads,
+  schnellste Zahl wird je Modell gespeichert und bei „Automatisch“ verwendet; small ≥ 1,5× → Vorschlag base.
+- Threads: Automatisch / 2–6.
+
+Am Gerät ✓ (Privathandy): small 0,81× Echtzeit (4 Threads), base 0,25× (5 Threads); base gelöscht und
+neu geladen, Prüfsumme ok.

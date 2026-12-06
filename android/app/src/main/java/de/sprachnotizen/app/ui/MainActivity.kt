@@ -18,6 +18,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -44,6 +47,8 @@ import de.sprachnotizen.app.sync.SyncState
 import de.sprachnotizen.app.data.NoteStatus
 import de.sprachnotizen.app.transcribe.TranscribeState
 import de.sprachnotizen.app.transcribe.Transcription
+import de.sprachnotizen.app.whisper.ModelStore
+import de.sprachnotizen.app.whisper.SpeedTest
 import de.sprachnotizen.app.usb.UsbTransport
 
 val WORK = Color(0xFF2F7DF6)
@@ -312,9 +317,8 @@ class MainActivity : ComponentActivity() {
         val other = if (profile == "private") "work" else "private"
         val otherName = if (other == "private") "Privat" else "Arbeit"
         var confirm by remember { mutableStateOf(false) }
-        val models = remember { de.sprachnotizen.app.whisper.ModelStore.installed(this) }
 
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onClose) { Text("←", fontSize = 24.sp, color = accent) }
                 Text("Einstellungen", fontSize = 24.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
@@ -328,13 +332,7 @@ class MainActivity : ComponentActivity() {
                 OutlinedButton(onClick = { confirm = true }) { Text("Auf „$otherName“ umstellen …", color = accent) }
             }
             Spacer(Modifier.height(16.dp))
-            Section("Whisper-Modell") {
-                Text(
-                    if (models.isEmpty()) "Kein Modell installiert. Ordner: Android/data/de.sprachnotizen.app/files/models"
-                    else models.joinToString("\n") { "${it.name} (${it.length() / 1_000_000} MB)" },
-                    color = DIM, fontSize = 15.sp
-                )
-            }
+            ModelSection(accent)
         }
 
         if (confirm) AlertDialog(
@@ -350,6 +348,124 @@ class MainActivity : ComponentActivity() {
             confirmButton = { TextButton(onClick = { confirm = false; onSwitch(other) }) { Text("Umstellen") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Abbrechen") } }
         )
+    }
+
+    /** Whisper: Modell wählen, laden/löschen, Geschwindigkeit messen, Threads, Kopieren per USB. */
+    @Composable
+    private fun ModelSection(accent: Color) {
+        val dl by ModelStore.download.collectAsState()
+        val speed by SpeedTest.ui.collectAsState()
+        val tr by TranscribeState.ui.collectAsState()
+        // Neu lesen, sobald Download, Messung oder Löschen etwas ändern
+        var tick by remember { mutableStateOf(0) }
+        val installed = remember(tick, dl.message, speed.status) { ModelStore.installed(this).map { it.name }.toSet() }
+        val active = remember(tick, dl.message) { Transcription.modelFile(this, prefs)?.name }
+        var threads by remember { mutableStateOf(prefs.threads) }
+        var toDelete by remember { mutableStateOf<ModelStore.ModelInfo?>(null) }
+        val busy = dl.file != null || speed.running || tr.running
+
+        Spacer(Modifier.height(16.dp))
+        Section("Whisper-Modell") {
+            for (m in ModelStore.KNOWN) {
+                val have = m.file in installed
+                val rtf = prefs.speed(m.file)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    RadioButton(
+                        selected = active == m.file, enabled = have && !busy,
+                        onClick = { prefs.model = m.file; tick++ },
+                        colors = RadioButtonDefaults.colors(selectedColor = accent)
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(m.label, color = if (have) Color.White else DIM, fontSize = 17.sp)
+                        Text(
+                            when {
+                                !have -> "nicht installiert · ${m.bytes / 1_000_000} MB"
+                                rtf != null -> "%.2f× Echtzeit (%d Threads)".format(rtf.first, rtf.second).replace('.', ',')
+                                else -> "installiert · noch nicht gemessen"
+                            },
+                            color = DIM, fontSize = 14.sp
+                        )
+                    }
+                    if (!have) TextButton(enabled = !busy, onClick = { ModelStore.startDownload(this@MainActivity, m) }) {
+                        Text("Laden", color = accent)
+                    } else TextButton(enabled = !busy, onClick = { toDelete = m }) { Text("Löschen", color = DIM) }
+                }
+            }
+            if (dl.file != null) {
+                LinearProgressIndicator(
+                    progress = { if (dl.total > 0) dl.done.toFloat() / dl.total else 0f },
+                    color = accent, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${dl.message} ${dl.done / 1_000_000} / ${dl.total / 1_000_000} MB", color = DIM, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { ModelStore.cancelDownload() }) { Text("Abbrechen", color = DIM) }
+                }
+            } else if (dl.message.isNotEmpty()) {
+                Text(dl.message, color = if (dl.error) Color(0xFFFF6B6B) else DIM, fontSize = 14.sp)
+            }
+            Text(
+                "Einziger Internetzugriff der App: dieser Download (Hugging Face, mit Prüfsumme). " +
+                    "Ohne Internet: Datei vom PC per USB in den Ordner Android/data/de.sprachnotizen.app/files/models " +
+                    "kopieren, dann diese Seite neu öffnen.",
+                color = DIM, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Section("Geschwindigkeit") {
+            Text(
+                "Misst jedes installierte Modell mit einer 10-Sekunden-Testaufnahme (dauert etwa 1–2 Minuten). " +
+                    "Unter 1,0× schafft das Handy die Umwandlung schneller als die Aufnahme dauert.",
+                color = DIM, fontSize = 14.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(enabled = installed.isNotEmpty() && !busy, onClick = { SpeedTest.start(this@MainActivity) }) {
+                    Text("Geschwindigkeit messen", color = accent)
+                }
+                if (speed.running) { Spacer(Modifier.width(12.dp)); CircularProgressIndicator(color = accent, modifier = Modifier.size(24.dp)) }
+            }
+            if (speed.status.isNotEmpty()) Text(speed.status, color = DIM, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            if (tr.running) Text("Während der Umwandlung nicht möglich.", color = DIM, fontSize = 14.sp)
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Section("Threads") {
+            Text("Automatisch = schnellste Zahl aus der Messung (sonst Anzahl großer CPU-Kerne).", color = DIM, fontSize = 14.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp)) {
+                for (t in listOf(0, 2, 3, 4, 5, 6)) {
+                    FilterChip(
+                        selected = threads == t, onClick = { threads = t; prefs.threads = t },
+                        label = { Text(if (t == 0) "Automatisch" else "$t") },
+                        modifier = Modifier.padding(end = 6.dp)
+                    )
+                }
+            }
+        }
+
+        if (speed.suggestBase) AlertDialog(
+            onDismissRequest = { SpeedTest.dismissSuggestion() },
+            title = { Text("base verwenden?") },
+            text = { Text("small ist auf diesem Handy langsamer als 1,5× Echtzeit. base ist deutlich schneller, erkennt aber etwas schlechter.", color = DIM) },
+            confirmButton = { TextButton(onClick = { prefs.model = ModelStore.BASE; tick++; SpeedTest.dismissSuggestion() }) { Text("base verwenden") } },
+            dismissButton = { TextButton(onClick = { prefs.model = ModelStore.SMALL; SpeedTest.dismissSuggestion() }) { Text("small behalten") } }
+        )
+
+        toDelete?.let { m ->
+            AlertDialog(
+                onDismissRequest = { toDelete = null },
+                title = { Text("${m.label} löschen?") },
+                text = { Text("Gibt ${m.bytes / 1_000_000} MB frei. Zum erneuten Laden wird Internet gebraucht.", color = DIM) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        java.io.File(ModelStore.dir(this@MainActivity), m.file).delete()
+                        if (prefs.model == m.file) prefs.model = null
+                        toDelete = null; tick++
+                    }) { Text("Löschen", color = Color(0xFFFF6B6B)) }
+                },
+                dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Abbrechen") } }
+            )
+        }
     }
 
     @Composable
