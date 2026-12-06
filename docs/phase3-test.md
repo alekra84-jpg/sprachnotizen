@@ -89,4 +89,4 @@ Laut Nutzer alle Tests in Ordnung. Aus Handy-Log und App-Daten nachvollzogen:
   - App: lange auf eine Aufnahme tippen → Rückfrage → „Löschen“ (nur auf dem Handy). ✓ am Handy geprüft.
 - **Wiedergabe in der App:** ▶/⏸-Knopf je Aufnahme, Fortschrittsbalken zum Spulen, Zeit „0:12 / 0:58“,
   pausiert im Hintergrund. ✓ am Handy geprüft.
-- Löschen am Rekorder (0.3.5) noch nicht am Gerät bestätigt.
+- Löschen am Rekorder (0.3.5) ✓ am Gerät bestätigt.
