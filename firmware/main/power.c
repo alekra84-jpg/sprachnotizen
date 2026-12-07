@@ -1,6 +1,9 @@
 #include "power.h"
 #include <stdio.h>
 #include <time.h>
+#include <unistd.h>
+#include "esp_system.h"
+#include "app.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -130,7 +133,7 @@ void power_wake_rearm(gpio_num_t pin, int level, void *task)
 
 void power_count_wake(gpio_num_t pin)
 {
-    if (pin == GPIO_NUM_18) s_stat.wake_key++;
+    if (pin == GPIO_NUM_18 || pin == GPIO_NUM_0) s_stat.wake_key++;   /* Key3 und Taste 1 (BOOT) */
     else if (pin == GPIO_NUM_16) s_stat.wake_pmu++;
     else if (pin == GPIO_NUM_17) s_stat.wake_imu++;
 }
@@ -168,13 +171,94 @@ void power_dump(void)
 #endif
 }
 
+static void print_file(const char *path);
+void power_print_log(void) { print_file(LOG_FILE); }
+void power_print_hangs(void) { print_file("/sdcard/haenger.txt"); }
+
+static void print_file(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) { printf("POWERCSV FEHLT\n"); return; }
+    char line[160];
+    unsigned n = 0;
+    printf("POWERCSV BEGIN\n");
+    while (fgets(line, sizeof(line), f)) {
+        fputs(line, stdout);
+        if (++n % 20 == 0) { fflush(stdout); vTaskDelay(pdMS_TO_TICKS(20)); }   /* USB-Puffer nicht überlaufen lassen */
+    }
+    fclose(f);
+    printf("POWERCSV END %u\n", n);
+    fflush(stdout);
+}
+
+/* ---------- Hänger-Wächter ---------- */
+
+#define HANG_FILE "/sdcard/haenger.txt"
+static volatile int64_t s_alive_us[ALIVE_COUNT];
+static volatile int s_alive_step[ALIVE_COUNT], s_alive_arg[ALIVE_COUNT];
+static const int64_t HANG_LIMIT_US[ALIVE_COUNT] = { 150 * 1000000LL, 60 * 1000000LL };
+static const char *const ALIVE_NAME[ALIVE_COUNT] = { "app", "input" };
+
+void power_alive(int who, int step, int arg)
+{
+    if (who < 0 || who >= ALIVE_COUNT) return;
+    s_alive_step[who] = step;
+    s_alive_arg[who] = arg;
+    s_alive_us[who] = esp_timer_get_time();
+}
+
+static void check_hang(void)
+{
+    int64_t now = esp_timer_get_time();
+    for (int i = 0; i < ALIVE_COUNT; i++) {
+        if (!s_alive_us[i] || now - s_alive_us[i] < HANG_LIMIT_US[i]) continue;
+        int secs = (int)((now - s_alive_us[i]) / 1000000);
+        ESP_LOGE(TAG, "T7: HAENGER %s steht seit %d s in Schritt %d (arg %d) - Neustart",
+                 ALIVE_NAME[i], secs, s_alive_step[i], s_alive_arg[i]);
+        FILE *f = fopen(HANG_FILE, "a");
+        if (f) {
+            fprintf(f, "%lld;%s;schritt=%d;arg=%d;seit_s=%d;fw=%s\n", (long long)time(NULL), ALIVE_NAME[i],
+                    s_alive_step[i], s_alive_arg[i], secs, APP_VERSION);
+            for (int j = 0; j < ALIVE_COUNT; j++)
+                fprintf(f, "  %s: schritt=%d arg=%d vor %lld s\n", ALIVE_NAME[j], s_alive_step[j], s_alive_arg[j],
+                        s_alive_us[j] ? (long long)((now - s_alive_us[j]) / 1000000) : -1LL);
+            fflush(f); fsync(fileno(f));
+            fclose(f);
+        }
+        power_log_now("haenger");
+        vTaskDelay(pdMS_TO_TICKS(200));
+        esp_restart();
+    }
+}
+
+static const char *reset_name(void)
+{
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:   return "start:ein";
+    case ESP_RST_SW:        return "start:software";
+    case ESP_RST_PANIC:     return "start:absturz";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:       return "start:watchdog";
+    case ESP_RST_BROWNOUT:  return "start:unterspannung";
+    case ESP_RST_USB:       return "start:usb";
+    case ESP_RST_EXT:       return "start:reset";
+    default:                return "start";
+    }
+}
+
 static void log_task(void *arg)
 {
     vTaskDelay(pdMS_TO_TICKS(5000));
-    power_log_now("start");
+    power_log_now(reset_name());
+    int64_t next_log = esp_timer_get_time() + LOG_INTERVAL_MS * 1000LL;
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(LOG_INTERVAL_MS));
-        power_log_now("15min");
+        vTaskDelay(pdMS_TO_TICKS(15000));
+        check_hang();
+        if (esp_timer_get_time() >= next_log) {
+            next_log += LOG_INTERVAL_MS * 1000LL;
+            power_log_now("15min");
+        }
     }
 }
 

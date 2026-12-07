@@ -13,6 +13,7 @@ static const char *TAG = "notes";
 #define NOTES_TMP  "/sdcard/notes.tmp"
 #define NOTES_BAK  "/sdcard/notes.bak"
 #define LINE_MAX_LEN 8192
+#define TOMBS_FILE "/sdcard/deleted.txt"   /* je Zeile: <id> <profil> */
 
 static note_t **s_notes;
 static size_t s_count, s_cap;
@@ -156,7 +157,91 @@ esp_err_t notes_save_all(void)
     return err;
 }
 
-esp_err_t notes_delete(const char *id)
+/* ---------- Grabsteine ---------- */
+
+size_t notes_tombs(note_tomb_t *out, size_t max)
+{
+    size_t n = 0;
+    notes_lock();
+    FILE *f = fopen(TOMBS_FILE, "r");
+    if (f) {
+        char id[NOTE_ID_LEN]; unsigned p;
+        while (n < max && fscanf(f, "%31s %u", id, &p) == 2) {
+            strlcpy(out[n].id, id, sizeof(out[n].id));
+            out[n].profile = (uint8_t)p;
+            n++;
+        }
+        fclose(f);
+    }
+    notes_unlock();
+    return n;
+}
+
+static void tomb_add(const char *id, uint8_t profile)
+{
+    FILE *f = fopen(TOMBS_FILE, "a");
+    if (!f) { ESP_LOGW(TAG, "Grabstein %s nicht gespeichert", id); return; }
+    fprintf(f, "%s %u\n", id, profile);
+    fflush(f); fsync(fileno(f));
+    fclose(f);
+}
+
+void notes_tomb_remove(const char *id)
+{
+    /* zeilenweise umkopieren: auch mehr als NOTES_TOMB_MAX Einträge bleiben erhalten */
+    notes_lock();
+    FILE *in = fopen(TOMBS_FILE, "r");
+    FILE *out = in ? fopen(TOMBS_FILE ".tmp", "w") : NULL;
+    if (out) {
+        char tid[NOTE_ID_LEN]; unsigned p;
+        while (fscanf(in, "%31s %u", tid, &p) == 2)
+            if (strcmp(tid, id) != 0) fprintf(out, "%s %u\n", tid, p);
+        fflush(out); fsync(fileno(out));
+        fclose(out); fclose(in);
+        unlink(TOMBS_FILE);
+        rename(TOMBS_FILE ".tmp", TOMBS_FILE);
+    } else if (in) {
+        fclose(in);
+    }
+    notes_unlock();
+}
+
+esp_err_t notes_set_text(const char *id, const char *text, note_category_t cat)
+{
+    notes_lock();
+    note_t *n = notes_find(id);
+    if (!n) { notes_unlock(); return ESP_ERR_NOT_FOUND; }
+    size_t l = strlen(text);
+    char *t = malloc(l + 1);
+    if (!t) { notes_unlock(); return ESP_ERR_NO_MEM; }
+    memcpy(t, text, l + 1);
+
+    note_t old = *n;                       /* zum Zurücksetzen bei Schreibfehler */
+    char old_file[NOTE_FILE_LEN];
+    strlcpy(old_file, n->file, sizeof(old_file));
+    n->text = t;
+    n->category = cat;
+    n->status = NOTE_DONE;
+    n->read = false;
+    n->file[0] = 0;                        /* Audio ist beim Handy, hier nicht mehr nötig */
+    esp_err_t err = notes_save_all();
+    if (err == ESP_OK) {
+        free(old.text);
+        if (old_file[0]) {
+            char full[96];
+            snprintf(full, sizeof(full), "/sdcard%s", old_file);
+            if (unlink(full) != 0) ESP_LOGW(TAG, "%s ließ sich nicht löschen", full);
+        }
+        ESP_LOGI(TAG, "T5: Text f\xC3\xBCr %s \xC3\xBC" "bernommen (%u Zeichen)", id, (unsigned)l);
+    } else {
+        free(t);
+        *n = old;
+    }
+    notes_unlock();
+    return err;
+}
+
+esp_err_t notes_delete(const char *id, bool remember)
 {
     notes_lock();
     size_t i = 0;
@@ -175,6 +260,7 @@ esp_err_t notes_delete(const char *id)
     }
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "T2: Notiz %s gelöscht", id);
+        if (remember && n->status != NOTE_PENDING) tomb_add(n->id, n->profile);
         note_free(n);
         free(n);
     } else {

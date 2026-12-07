@@ -37,7 +37,7 @@ data class Note(
     val computeMs: Long = 0,    // reine Whisper-Rechenzeit
 )
 
-class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 3) {
+class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -50,7 +50,12 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
                 edited INTEGER NOT NULL DEFAULT 0)"""
         )
         db.execSQL("CREATE INDEX notes_created ON notes(created DESC)")
+        createDeletions(db)
     }
+
+    /** Am Handy gelöscht, Rekorder muss noch nachziehen (DELETE beim nächsten Abgleich) */
+    private fun createDeletions(db: SQLiteDatabase) =
+        db.execSQL("CREATE TABLE IF NOT EXISTS deletions (id TEXT PRIMARY KEY, profile TEXT NOT NULL)")
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
@@ -64,6 +69,7 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
             // Am Handy bearbeitet, Änderung muss noch zum Rekorder (PUT_UPDATE, Phase 5)
             db.execSQL("ALTER TABLE notes ADD COLUMN edited INTEGER NOT NULL DEFAULT 0")
         }
+        if (oldVersion < 4) createDeletions(db)
     }
 
     fun upsert(n: Note) {
@@ -77,13 +83,45 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
         writableDatabase.insertWithOnConflict("notes", null, v, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    /** Löscht die Notiz nur auf dem Handy (samt Audio). Der Rekorder behält seine Kopie (bis Phase 5). */
+    /**
+     * Löscht die Notiz am Handy (samt Audio). Stammt sie vom Rekorder, wird das Löschen dort
+     * beim nächsten Abgleich nachgeholt.
+     */
     fun delete(id: String) {
-        val path = readableDatabase.rawQuery("SELECT audio_path FROM notes WHERE id = ?", arrayOf(id))
-            .use { if (it.moveToFirst()) it.getString(0) else null }
-        writableDatabase.delete("notes", "id = ?", arrayOf(id))
-        path?.let { java.io.File(it).delete() }
+        val n = get(id) ?: return
+        writableDatabase.beginTransaction()
+        try {
+            if (n.source == "recorder") writableDatabase.insertWithOnConflict(
+                "deletions", null, ContentValues().apply { put("id", id); put("profile", n.profile) }, SQLiteDatabase.CONFLICT_REPLACE
+            )
+            writableDatabase.delete("notes", "id = ?", arrayOf(id))
+            writableDatabase.setTransactionSuccessful()
+        } finally {
+            writableDatabase.endTransaction()
+        }
+        n.audioPath?.let { java.io.File(it).delete() }
     }
+
+    /** Am Rekorder gelöscht: hier ebenfalls weg, ohne Rückmeldung an den Rekorder. */
+    fun deleteFromRecorder(id: String): Boolean {
+        val path = get(id)?.audioPath
+        val gone = writableDatabase.delete("notes", "id = ?", arrayOf(id)) > 0
+        writableDatabase.delete("deletions", "id = ?", arrayOf(id))
+        path?.let { java.io.File(it).delete() }
+        return gone
+    }
+
+    fun pendingDeletions(profile: String): List<String> =
+        readableDatabase.rawQuery("SELECT id FROM deletions WHERE profile = ?", arrayOf(profile))
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+
+    fun deletionSent(id: String) { writableDatabase.delete("deletions", "id = ?", arrayOf(id)) }
+
+    /** Gesendete Texte, die danach am Handy geändert wurden (PUT_UPDATE). */
+    fun unsentUpdates(profile: String): List<Note> =
+        query("WHERE profile = ? AND status = ? AND edited = 1 ORDER BY created ASC", arrayOf(profile, NoteStatus.SENT))
+
+    fun updateSent(id: String) = writableDatabase.execSQL("UPDATE notes SET edited = 0 WHERE id = ?", arrayOf(id))
 
     fun exists(id: String): Boolean =
         readableDatabase.rawQuery("SELECT 1 FROM notes WHERE id = ?", arrayOf(id)).use { it.moveToFirst() }
@@ -127,7 +165,7 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
 
     /**
      * Text/Kategorie am Handy geändert. Noch nicht gesendete Texte gehen mit PUT_TEXT in neuer Fassung;
-     * schon gesendete werden für PUT_UPDATE (Phase 5) vorgemerkt.
+     * schon gesendete werden für PUT_UPDATE vorgemerkt.
      */
     fun edit(id: String, text: String, category: String) = update(id, ContentValues().apply {
         put("text", text); put("category", category)

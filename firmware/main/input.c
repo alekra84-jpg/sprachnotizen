@@ -44,15 +44,16 @@ static void input_task(void *arg)
     TaskHandle_t self = xTaskGetCurrentTaskHandle();
     power_wake_pin(PIN_KEY_REC, true);
     power_wake_pin(PIN_PMU_IRQ, true);
+    power_wake_pin(PIN_KEY_BOOT, true);    /* Strapping-Pin: nur Eingang mit Pull-up, nie treiben */
 
-    bool key_prev = false, confirmed = false;
+    bool key_prev = false, confirmed = false, boot_prev = false;
     int64_t down_us = 0;
 
     bool pmu_stuck = false;            /* PMU hält die IRQ-Leitung low, ohne dass ein IRQ ansteht */
 
     for (;;) {
         /* ---- schlafen, bis Taste oder PMU die Leitung auf low zieht ---- */
-        if (!key_prev && gpio_get_level(PIN_KEY_REC) == 1) {
+        if (!key_prev && !boot_prev && gpio_get_level(PIN_KEY_REC) == 1 && gpio_get_level(PIN_KEY_BOOT) == 1) {
             bool pmu_free = service_pmu();
             if (pmu_free != !pmu_stuck) {
                 pmu_stuck = !pmu_free;
@@ -70,12 +71,17 @@ static void input_task(void *arg)
                 }
             }
             power_wake_rearm(PIN_KEY_REC, 0, self);
+            power_wake_rearm(PIN_KEY_BOOT, 0, self);
             if (!pmu_stuck) power_wake_rearm(PIN_PMU_IRQ, 0, self);
             /* Hängt die PMU-Leitung, weckt nur Key3; PWR wird dann alle 250 ms per I2C abgefragt
              * (dazwischen darf der Chip schlafen) statt wie bisher alle 10 ms. */
-            uint32_t woke = ulTaskNotifyTake(pdTRUE, pmu_stuck ? pdMS_TO_TICKS(250) : portMAX_DELAY);
+            /* höchstens 10 s am Stück, damit der Hänger-Wächter ein Lebenszeichen sieht */
+            power_alive(ALIVE_INPUT, 1, pmu_stuck);
+            uint32_t woke = ulTaskNotifyTake(pdTRUE, pmu_stuck ? pdMS_TO_TICKS(250) : pdMS_TO_TICKS(10000));
+            power_alive(ALIVE_INPUT, 2, (int)woke);
             gpio_intr_disable(PIN_KEY_REC);
             gpio_intr_disable(PIN_PMU_IRQ);
+            gpio_intr_disable(PIN_KEY_BOOT);
             if (!woke) continue;           /* nur Zeitablauf: PMU erneut abfragen */
             int k = gpio_get_level(PIN_KEY_REC), p = gpio_get_level(PIN_PMU_IRQ);
             if (k == 0) power_count_wake(PIN_KEY_REC);
@@ -84,6 +90,7 @@ static void input_task(void *arg)
         }
 
         /* ---- aktiv: alle 10 ms abfragen, solange etwas passiert ---- */
+        power_alive(ALIVE_INPUT, 3, key_prev);
         bool key = gpio_get_level(PIN_KEY_REC) == 0;
         int64_t now = esp_timer_get_time();
 
@@ -109,6 +116,11 @@ static void input_task(void *arg)
             power_keep_awake(WAKE_RECORD, false);
         }
         key_prev = key;
+
+        /* Taste 1 (BOOT): beim Drücken einmal melden */
+        bool boot = gpio_get_level(PIN_KEY_BOOT) == 0;
+        if (boot && !boot_prev) { power_count_wake(PIN_KEY_BOOT); app_post(EV_KEY_BOOT, 0); }
+        boot_prev = boot;
 
         if (gpio_get_level(PIN_PMU_IRQ) == 0) service_pmu();
         vTaskDelay(pdMS_TO_TICKS(10));

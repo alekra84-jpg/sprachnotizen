@@ -299,6 +299,63 @@ static void on_ack_audio(sync_session_t *s, uint16_t seq, const cJSON *req)
     s->ops->event(s->ops->ctx, SYNC_EV_PROGRESS, s->acked, s->listed);
 }
 
+/* ---------- Phase 5: Texte zurück, Änderungen, Löschen ---------- */
+
+#define TEXT_MAX 4000
+
+static void on_put_text(sync_session_t *s, uint16_t seq, uint8_t type, const cJSON *req)
+{
+    sync_note_info_t info;
+    const char *id = jstr(req, "id"), *text = jstr(req, "text"), *cat = jstr(req, "category");
+    if (!text || strlen(text) > TEXT_MAX) {
+        sync_session_send_error(s, seq, type, "bad_request", "Text fehlt oder ist zu lang");
+        return;
+    }
+    if (!visible_note(s, id, &info)) {
+        sync_session_send_error(s, seq, type, "not_found", "Notiz nicht gefunden");
+        return;
+    }
+    int r = s->ops->put_text(s->ops->ctx, id, text, cat ? cat : "");
+    if (r == -2) sync_session_send_error(s, seq, type, "not_found", "Notiz nicht gefunden");
+    else if (r < 0) sync_session_send_error(s, seq, type, "io_error", "Text nicht gespeichert");
+    else send_json(s, type | SP_RESP, seq, ok_obj());
+}
+
+static void on_delete(sync_session_t *s, uint16_t seq, const cJSON *req)
+{
+    sync_note_info_t info;
+    const char *id = jstr(req, "id");
+    if (!visible_note(s, id, &info)) {
+        /* Schon weg (oder anderes Profil): für das Handy erledigt */
+        sync_session_send_error(s, seq, SP_DELETE, "not_found", "Notiz nicht gefunden");
+        return;
+    }
+    int r = s->ops->delete_note(s->ops->ctx, id);
+    if (r == -2) sync_session_send_error(s, seq, SP_DELETE, "not_found", "Notiz nicht gefunden");
+    else if (r < 0) sync_session_send_error(s, seq, SP_DELETE, "io_error", "Nicht gelöscht");
+    else send_json(s, SP_DELETE | SP_RESP, seq, ok_obj());
+}
+
+static void on_list_deleted(sync_session_t *s, uint16_t seq)
+{
+    char (*ids)[32] = malloc(32 * LIST_MAX);
+    if (!ids) { sync_session_send_error(s, seq, SP_LIST_DELETED, "busy", "Speicher"); return; }
+    size_t n = s->ops->list_deleted(s->ops->ctx, s->type, ids, LIST_MAX);
+    cJSON *o = cJSON_CreateObject();
+    cJSON *arr = cJSON_AddArrayToObject(o, "ids");
+    for (size_t i = 0; i < n; i++) cJSON_AddItemToArray(arr, cJSON_CreateString(ids[i]));
+    free(ids);
+    send_json(s, SP_LIST_DELETED | SP_RESP, seq, o);
+}
+
+static void on_ack_deleted(sync_session_t *s, uint16_t seq, const cJSON *req)
+{
+    const char *id = jstr(req, "id");
+    if (!id) { sync_session_send_error(s, seq, SP_ACK_DELETED, "bad_request", "id fehlt"); return; }
+    s->ops->ack_deleted(s->ops->ctx, id);
+    send_json(s, SP_ACK_DELETED | SP_RESP, seq, ok_obj());
+}
+
 void sync_session_handle(sync_session_t *s, const sp_frame_t *f)
 {
     if (f->version != SP_VERSION) {
@@ -335,6 +392,8 @@ void sync_session_handle(sync_session_t *s, const sp_frame_t *f)
     case SP_PUT_TEXT:
     case SP_PUT_UPDATE:
     case SP_DELETE:
+    case SP_LIST_DELETED:
+    case SP_ACK_DELETED:
         if (!s->authed) {
             sync_session_send_error(s, f->seq, f->type, "auth_required", "Erst anmelden (AUTH)");
             break;
@@ -343,7 +402,10 @@ void sync_session_handle(sync_session_t *s, const sp_frame_t *f)
         else if (f->type == SP_LIST_PENDING) on_list_pending(s, f->seq);
         else if (f->type == SP_GET_AUDIO) on_get_audio(s, f->seq, req);
         else if (f->type == SP_ACK_AUDIO) on_ack_audio(s, f->seq, req);
-        else sync_session_send_error(s, f->seq, f->type, "not_implemented", "Folgt in Phase 5");
+        else if (f->type == SP_PUT_TEXT || f->type == SP_PUT_UPDATE) on_put_text(s, f->seq, f->type, req);
+        else if (f->type == SP_DELETE) on_delete(s, f->seq, req);
+        else if (f->type == SP_LIST_DELETED) on_list_deleted(s, f->seq);
+        else on_ack_deleted(s, f->seq, req);
         break;
     default:
         sync_session_send_error(s, f->seq, f->type, "unknown_command", "Unbekannter Befehl");

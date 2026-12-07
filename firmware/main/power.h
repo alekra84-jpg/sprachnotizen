@@ -21,6 +21,14 @@ typedef enum {
 } wake_reason_t;
 
 esp_err_t power_init(void);
+
+/*
+ * Hänger-Wächter: app- und input-Aufgabe melden jeden Schritt. Bleibt eine zu lange stehen
+ * (app 150 s, input 60 s), schreibt die Akku-Aufgabe Wer/Schritt nach /sdcard/haenger.txt
+ * und startet den Rekorder neu.
+ */
+enum { ALIVE_APP = 0, ALIVE_INPUT, ALIVE_COUNT };
+void      power_alive(int who, int step, int arg);
 /* Hält den Prozessor wach und auf voller Taktung, solange mindestens ein Grund aktiv ist. */
 void      power_keep_awake(wake_reason_t why, bool on);
 
@@ -37,3 +45,7 @@ void      power_wake_rearm(gpio_num_t pin, int level, void *task_handle);
 void      power_count_wake(gpio_num_t pin);
 void      power_log_now(const char *why);
 void      power_dump(void);
+/** Gibt /sdcard/power.csv komplett auf der Konsole aus (Befehl „powercsv“), eingerahmt von POWERCSV-Markern */
+void      power_print_log(void);
+/** Gibt /sdcard/haenger.txt aus (Befehl „haenger“) */
+void      power_print_hangs(void);

@@ -15,6 +15,7 @@ typedef enum {
     EV_REC_ERROR,           /* arg: Fehlerart */
     /* Tasten */
     EV_PWR_SHORT,
+    EV_KEY_BOOT,            /* Taste 1 (BOOT): Uhr zeigen */
     /* Bewegung (aus motion.c) */
     EV_LIFT,
     /* Oberfläche (aus den LVGL-Callbacks) */
@@ -61,4 +62,4 @@ void app_post2(app_ev_type_t type, int32_t arg, int32_t arg2);
 void app_post_id(app_ev_type_t type, const char *id);
 
 /* Firmware-Version für Menü und HELLO (Phase 3) */
-#define APP_VERSION "0.3.8"
+#define APP_VERSION "0.5.3"

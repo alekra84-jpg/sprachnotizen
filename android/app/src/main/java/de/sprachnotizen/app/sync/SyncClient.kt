@@ -34,6 +34,14 @@ interface SyncListener {
     fun textsToSend(): List<OutgoingText> = emptyList()
     /** Rekorder hat den Text bestätigt: Audio darf weg */
     fun textSent(id: String) {}
+    /** Am Handy geänderte, schon gesendete Texte (PUT_UPDATE) */
+    fun updatesToSend(): List<OutgoingText> = emptyList()
+    fun updateSent(id: String) {}
+    /** Am Handy gelöschte Notizen, die der Rekorder noch hat (DELETE) */
+    fun deletionsToSend(): List<String> = emptyList()
+    fun deletionSent(id: String) {}
+    /** Am Rekorder gelöscht: hier ebenfalls löschen (danach bestätigt die App mit ACK_DELETED) */
+    fun deletedOnRecorder(id: String) {}
 }
 
 data class OutgoingText(val id: String, val text: String, val category: String)
@@ -62,6 +70,7 @@ class SyncClient(
 
     data class Result(
         val transferred: Int, val recorderSerial: String, val firmware: String, val rejected: Int = 0, val textsSent: Int = 0,
+        val updatesSent: Int = 0, val deletionsSent: Int = 0, val deletedHere: Int = 0,
     )
 
     fun run(l: SyncListener): Result {
@@ -78,7 +87,11 @@ class SyncClient(
 
         authenticate(l)
         json(Proto.SET_TIME, JSONObject().put("unix", now()))
-        val sent = sendTexts(l)
+        // Erst Löschungen in beide Richtungen, dann Texte – so geht nichts an eine gelöschte Notiz
+        val deletedHere = fetchDeletions(l)
+        val deletionsSent = sendQueue(l, Proto.DELETE, l.deletionsToSend().map { OutgoingText(it, "", "") }, "Lösche") { l.deletionSent(it) }
+        val sent = sendQueue(l, Proto.PUT_TEXT, l.textsToSend(), "Sende Text") { l.textSent(it) }
+        val updates = sendQueue(l, Proto.PUT_UPDATE, l.updatesToSend(), "Sende Änderung") { l.updateSent(it) }
 
         val list = json(Proto.LIST_PENDING, JSONObject()).getJSONArray("notes")
         val offered = (0 until list.length()).map {
@@ -107,28 +120,48 @@ class SyncClient(
         }
         runCatching { json(Proto.BYE, JSONObject()) }
         l.status(if (done == 0) "Abgleich fertig, nichts Neues" else "✓ $done Aufnahme${if (done == 1) "" else "n"} übertragen")
-        return Result(done, serial, fw, rejected, sent)
+        return Result(done, serial, fw, rejected, sent, updates, deletionsSent, deletedHere)
     }
 
     /**
-     * Warteschlange zuerst: fertige Texte per PUT_TEXT zurück. Kennt die Firmware PUT_TEXT noch nicht
-     * (vor Phase 5: „not_implemented“), bleiben die Texte für den nächsten Abgleich liegen.
+     * Warteschlange abarbeiten. „not_found“ heißt: Der Rekorder hat die Notiz nicht (mehr) – für das
+     * Handy erledigt. Kennt die Firmware den Befehl noch nicht (vor Phase 5), bleibt alles liegen.
      */
-    private fun sendTexts(l: SyncListener): Int {
-        val queue = l.textsToSend()
-        var sent = 0
-        for (t in queue) {
-            l.status("Sende Text ${sent + 1} von ${queue.size} …")
+    private fun sendQueue(l: SyncListener, type: Int, queue: List<OutgoingText>, label: String, done: (String) -> Unit): Int {
+        var n = 0
+        for ((i, t) in queue.withIndex()) {
+            l.status("$label ${i + 1} von ${queue.size} …")
+            val body = JSONObject().put("id", t.id)
+            if (type != Proto.DELETE) body.put("text", t.text).put("category", t.category)
             try {
-                json(Proto.PUT_TEXT, JSONObject().put("id", t.id).put("text", t.text).put("category", t.category))
+                json(type, body)
+                n++
             } catch (e: ProtoException) {
-                if (e.code == "timeout") throw e
-                break       // not_implemented, not_found …: später erneut
+                when (e.code) {
+                    "timeout" -> throw e
+                    "not_found" -> {}                                  // dort schon weg
+                    else -> return n                                   // not_implemented, io_error …: später erneut
+                }
             }
-            l.textSent(t.id)
-            sent++
+            done(t.id)
         }
-        return sent
+        return n
+    }
+
+    /** Am Rekorder gelöschte Notizen holen, hier löschen, dann bestätigen (wiederholbar). */
+    private fun fetchDeletions(l: SyncListener): Int {
+        val ids = try {
+            json(Proto.LIST_DELETED, JSONObject()).optJSONArray("ids") ?: return 0
+        } catch (e: ProtoException) {
+            if (e.code == "timeout") throw e
+            return 0                                                   // Firmware vor Phase 5
+        }
+        for (k in 0 until ids.length()) {
+            val id = ids.getString(k)
+            l.deletedOnRecorder(id)
+            json(Proto.ACK_DELETED, JSONObject().put("id", id))
+        }
+        return ids.length()
     }
 
     private fun pair(l: SyncListener) {

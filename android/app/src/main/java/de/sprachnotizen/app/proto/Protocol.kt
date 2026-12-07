@@ -30,6 +30,8 @@ object Proto {
     const val PUT_TEXT = 0x20
     const val PUT_UPDATE = 0x21
     const val DELETE = 0x22
+    const val LIST_DELETED = 0x23
+    const val ACK_DELETED = 0x24
     const val BYE = 0x30
     const val AUDIO_DATA = 0x91
     const val ERROR = 0xFF

@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "cJSON.h"
 
 void note_make_id(time_t created, uint16_t rnd, char out[NOTE_ID_LEN])
@@ -34,7 +35,7 @@ uint32_t    note_category_color(note_category_t c) { return (unsigned)c < CAT_CO
 note_category_t note_category_parse(const char *key)
 {
     if (!key || !*key) return CAT_NONE;
-    for (int i = 1; i < CAT_COUNT; i++) if (strcmp(key, CAT_KEY[i]) == 0) return (note_category_t)i;
+    for (int i = 1; i < CAT_COUNT; i++) if (strcasecmp(key, CAT_KEY[i]) == 0) return (note_category_t)i;
     return CAT_SONSTIGES;
 }
 

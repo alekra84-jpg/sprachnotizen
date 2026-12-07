@@ -112,7 +112,8 @@ static void on_menu_item(menu_item_t item)
     switch (item) {
     case MENU_FILTER:     st->show_both = !st->show_both; break;
     case MENU_BEEP:       st->beep = !st->beep; break;
-    case MENU_CLOCK:      st->clock_on_motion = !st->clock_on_motion; break;
+    case MENU_CLOCK:      st->clock_on_motion = !st->clock_on_motion;
+                          motion_set_active(st->clock_on_motion); break;
     case MENU_CLOCK_SECS: st->clock_secs = st->clock_secs >= 15 ? 5 : (st->clock_secs < 8 ? 8 : st->clock_secs + 2); break;
     case MENU_SENS:       st->motion_sens = (motion_sens_t)((st->motion_sens + 1) % 3);
                           motion_set_sensitivity(st->motion_sens); break;
@@ -167,6 +168,17 @@ static void handle(const app_event_t *ev)
         }
         break;
     }
+
+    case EV_KEY_BOOT:
+        /* Uhr wie beim Anheben, unabhängig von der Bewegungserkennung; nochmal drücken = aus */
+        if (s_disp == DISP_OFF) {
+            ui_show_clock();
+            set_disp(DISP_CLOCK);
+            s_clock_until_ms = now_ms() + st->clock_secs * 1000;
+        } else if (s_disp == DISP_CLOCK) {
+            set_disp(DISP_OFF);
+        }
+        break;
 
     case EV_LIFT:
         if (s_disp == DISP_OFF && st->clock_on_motion) {
@@ -301,7 +313,7 @@ static void handle(const app_event_t *ev)
             ui_toast("Bitte erst nach dem Abgleich l\xC3\xB6schen", 2500);
             break;
         }
-        if (notes_delete(ev->id) == ESP_OK) {
+        if (notes_delete(ev->id, true) == ESP_OK) {
             ui_show_list();
             ui_toast("Aufnahme gel\xC3\xB6scht", 2000);
         } else {
@@ -392,11 +404,15 @@ static void app_task(void *arg)
     for (;;) {
         /* Display aus: nur noch einmal pro Minute aufwachen (Akku prüfen), sonst 5x pro Sekunde */
         TickType_t wait = pdMS_TO_TICKS(s_disp == DISP_OFF ? IDLE_TICK_MS : TICK_MS);
+        power_alive(ALIVE_APP, 1, s_disp);                  /* 1 warten */
         bool got = xQueueReceive(s_q, &ev, wait) == pdTRUE;
+        power_alive(ALIVE_APP, 2, got ? ev.type : -1);      /* 2 LVGL-Sperre holen */
         ui_lock(-1);
-        if (got) handle(&ev);
+        if (got) { power_alive(ALIVE_APP, 3, ev.type); handle(&ev); }   /* 3 Ereignis */
+        power_alive(ALIVE_APP, 4, s_disp);                  /* 4 tick */
         tick();
         ui_unlock();
+        power_alive(ALIVE_APP, 5, s_disp);                  /* 5 Display schalten */
         apply_display();
     }
 }

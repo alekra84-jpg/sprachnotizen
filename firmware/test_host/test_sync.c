@@ -148,6 +148,8 @@ typedef struct {
     /* letzte Antwort */
     uint8_t last[SYNC_TX_CAP]; size_t last_len; uint8_t last_type; uint16_t last_seq; char last_json[4096];
     uint8_t rnd;
+    char text[4][64]; char cat[4][16]; bool deleted[4];
+    char tombs[2][32]; uint8_t tomb_type[2]; int ntombs;
 } fake_t;
 
 static fake_t F;
@@ -168,6 +170,14 @@ static int f_read(void *c, const char *file, uint32_t off, uint8_t *buf, uint32_
 { if (off + max > sizeof F.audio) return -1; memcpy(buf, F.audio + off, max); return (int)max; }
 static int f_mark(void *c, const char *id)
 { for (int i = 0; i < F.nnotes; i++) if (!strcmp(F.notes[i].id, id)) { int r = F.transferred[i] ? 0 : 1; F.transferred[i] = true; return r; } return -1; }
+static int f_find(const char *id) { for (int i = 0; i < F.nnotes; i++) if (!F.deleted[i] && !strcmp(F.notes[i].id, id)) return i; return -1; }
+static int f_put_text(void *c, const char *id, const char *t, const char *cat)
+{ int i = f_find(id); if (i < 0) return -2; snprintf(F.text[i], 64, "%s", t); snprintf(F.cat[i], 16, "%s", cat); return 0; }
+static int f_delete(void *c, const char *id) { int i = f_find(id); if (i < 0) return -2; F.deleted[i] = true; return 0; }
+static size_t f_list_deleted(void *c, uint8_t type, char (*ids)[32], size_t max)
+{ size_t n = 0; for (int i = 0; i < F.ntombs && n < max; i++) if (F.tomb_type[i] == type) strcpy(ids[n++], F.tombs[i]); return n; }
+static void f_ack_deleted(void *c, const char *id)
+{ for (int i = 0; i < F.ntombs; i++) if (!strcmp(F.tombs[i], id)) { F.tombs[i][0] = 0; F.tomb_type[i] = 99; } }
 static void f_random(void *c, uint8_t *b, size_t n) { for (size_t i = 0; i < n; i++) b[i] = F.rnd++; }
 static void f_event(void *c, sync_event_t e, int a, int b)
 {
@@ -192,7 +202,7 @@ static bool f_send(void *c, const uint8_t *d, size_t n)
 }
 
 static const sync_ops_t OPS = { NULL, f_pair_get, f_pair_count, f_pair_begin, f_pair_state, f_set_time, f_list, f_info,
-                                f_read, f_mark, f_random, f_event, f_send, "0.3.0", "TEST01" };
+                                f_read, f_mark, f_put_text, f_delete, f_list_deleted, f_ack_deleted, f_random, f_event, f_send, "0.3.0", "TEST01" };
 
 static uint8_t g_tx[SYNC_TX_CAP];
 static sync_session_t S;
@@ -365,9 +375,31 @@ static void test_session(void)
     req(SP_LIST_PENDING, "{}");
     CHECK(!strstr(F.last_json, "\"w1\"") && strstr(F.last_json, "\"w2\""));
 
-    /* Spätere Befehle und Unbekanntes sauber ablehnen */
-    req(SP_PUT_TEXT, "{\"id\":\"w2\",\"text\":\"x\"}");
-    CHECK(resp_error("not_implemented"));
+    /* Phase 5: Text zurück, Änderung, Löschen, Grabsteine */
+    req(SP_PUT_TEXT, "{\"id\":\"w1\",\"text\":\"Milch kaufen\",\"category\":\"Einkauf\"}");
+    CHECK(F.last_type == (SP_PUT_TEXT | SP_RESP) && !strcmp(F.text[0], "Milch kaufen") && !strcmp(F.cat[0], "Einkauf"));
+    req(SP_PUT_UPDATE, "{\"id\":\"w1\",\"text\":\"Milch und Brot\",\"category\":\"einkauf\"}");
+    CHECK(F.last_type == (SP_PUT_UPDATE | SP_RESP) && !strcmp(F.text[0], "Milch und Brot"));
+    req(SP_PUT_TEXT, "{\"id\":\"w1\"}");
+    CHECK(resp_error("bad_request"));
+    req(SP_PUT_TEXT, "{\"id\":\"p1\",\"text\":\"x\"}");      /* fremdes Profil */
+    CHECK(resp_error("not_found") && !F.text[1][0] && !F.text[2][0]);
+    req(SP_DELETE, "{\"id\":\"p1\"}");
+    CHECK(resp_error("not_found"));
+    req(SP_DELETE, "{\"id\":\"w1\"}");
+    CHECK(F.last_type == (SP_DELETE | SP_RESP) && F.deleted[0]);
+    req(SP_DELETE, "{\"id\":\"w1\"}");
+    CHECK(resp_error("not_found"));
+    strcpy(F.tombs[0], "w9"); F.tomb_type[0] = SYNC_TYPE_WORK;
+    strcpy(F.tombs[1], "p9"); F.tomb_type[1] = SYNC_TYPE_PRIVATE; F.ntombs = 2;
+    req(SP_LIST_DELETED, "{}");
+    CHECK(F.last_type == (SP_LIST_DELETED | SP_RESP) && strstr(F.last_json, "\"w9\"") && !strstr(F.last_json, "\"p9\""));
+    req(SP_ACK_DELETED, "{\"id\":\"w9\"}");
+    CHECK(F.last_type == (SP_ACK_DELETED | SP_RESP) && !F.tombs[0][0]);
+    req(SP_LIST_DELETED, "{}");
+    CHECK(!strstr(F.last_json, "\"w9\""));
+
+    /* Unbekanntes sauber ablehnen */
     req(0x42, "{}");
     CHECK(resp_error("unknown_command"));
     req(SP_HELLO, "kein json");

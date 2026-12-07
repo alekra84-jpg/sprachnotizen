@@ -57,6 +57,10 @@ static void console_task(void *arg)
                      st->active_profile, (unsigned)notes_count(), (unsigned)notes_pending_count(-1),
                      (unsigned)notes_unread_count(-1), st->show_both, st->beep, st->clock_on_motion,
                      st->clock_secs, st->motion_sens);
+        } else if (strncmp(line, "haenger", 7) == 0) {
+            power_print_hangs();
+        } else if (strncmp(line, "powercsv", 8) == 0) {
+            power_print_log();
         } else if (strncmp(line, "power", 5) == 0) {
             power_dump();
             power_log_now("befehl");
@@ -112,7 +116,7 @@ void app_main(void)
 
     app_start();
     input_start();
-    if (ok_imu) motion_start();
+    if (ok_imu) motion_start(settings_get()->clock_on_motion);
     xTaskCreate(console_task, "console", 4096, NULL, 3, NULL);
 
     ESP_LOGI(TAG, "T3: BEREIT %s pmu=%d rtc=%d imu=%d sd=%d audio=%d usb=%s notizen=%u handys=%d",

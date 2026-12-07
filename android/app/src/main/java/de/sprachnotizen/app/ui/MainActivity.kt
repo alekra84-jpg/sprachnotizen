@@ -312,7 +312,7 @@ class MainActivity : ComponentActivity() {
                 text = {
                     Text(
                         "${DayGroup.time(n.created)} · ${DayGroup.duration(n.durationMs)} min\n\n" +
-                            "Wird nur auf dem Handy gelöscht. Auf dem Rekorder bleibt sie, bis du sie dort löschst.",
+                            "Wird auf dem Handy und beim nächsten Abgleich auch auf dem Rekorder gelöscht.",
                         color = DIM
                     )
                 },

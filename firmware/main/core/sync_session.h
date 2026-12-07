@@ -56,6 +56,11 @@ typedef struct {
     int          (*read_audio)(void *ctx, const char *file, uint32_t offset, uint8_t *buf, uint32_t max);
     /* 1 = jetzt als übertragen markiert, 0 = war es schon, < 0 = Fehler */
     int          (*mark_transferred)(void *ctx, const char *id);
+    /* Phase 5. Rückgabe 0 = ok, -2 = Notiz unbekannt, sonst < 0 = Fehler */
+    int          (*put_text)(void *ctx, const char *id, const char *text, const char *category);
+    int          (*delete_note)(void *ctx, const char *id);
+    size_t       (*list_deleted)(void *ctx, uint8_t type, char (*ids)[32], size_t max);
+    void         (*ack_deleted)(void *ctx, const char *id);
     void         (*random)(void *ctx, uint8_t *buf, size_t len);
     void         (*event)(void *ctx, sync_event_t ev, int a, int b);
     bool         (*send)(void *ctx, const uint8_t *data, size_t len);

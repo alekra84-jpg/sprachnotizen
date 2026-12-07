@@ -23,6 +23,7 @@ static TaskHandle_t s_task;
 static volatile motion_sens_t s_sens = MOTION_SENS_MID;
 static volatile bool s_enabled = true;
 static volatile bool s_reconfig;
+static volatile bool s_active = true;
 static vec3_t s_ref;
 static uint32_t s_false_streak, s_false_total, s_spurious;
 static bool s_has_ref;
@@ -64,18 +65,38 @@ static bool measure_until_still(accel_window_t *out)
     return false;
 }
 
-static void motion_task(void *arg)
+/* Abgeschaltet: Weck-Pin und Sensor aus, warten bis wieder eingeschaltet */
+static void park_until_active(void)
+{
+    gpio_intr_disable(PIN_IMU_INT1);
+    gpio_wakeup_disable(PIN_IMU_INT1);
+    esp_err_t err = qmi8658_power_down();
+    ESP_LOGI(TAG, "T7: Bewegungserkennung aus (Sensor %s)", err == ESP_OK ? "abgeschaltet" : esp_err_to_name(err));
+    while (!s_active) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    s_reconfig = false;
+    ESP_LOGI(TAG, "T7: Bewegungserkennung an");
+}
+
+static void start_watching(void)
 {
     /* Startlage als Referenz */
     accel_window_t w;
     if (measure_until_still(&w)) { s_ref = w.mean; s_has_ref = true; }
     arm_wom();
+}
+
+static void motion_task(void *arg)
+{
+    accel_window_t w;
+    if (!s_active) park_until_active();
+    start_watching();
 
     for (;;) {
         if (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) == 0) continue;
         if (s_reconfig) {
             s_reconfig = false;
-            arm_wom();
+            if (!s_active) { park_until_active(); start_watching(); }
+            else arm_wom();
             continue;
         }
         if (!qmi8658_wom_triggered()) {
@@ -105,8 +126,9 @@ static void motion_task(void *arg)
     }
 }
 
-esp_err_t motion_start(void)
+esp_err_t motion_start(bool active)
 {
+    s_active = active;
     esp_err_t err = power_wake_pin(PIN_IMU_INT1, true);
     if (err != ESP_OK) return err;
     return xTaskCreate(motion_task, "motion", 4096, NULL, 5, &s_task) == pdPASS ? ESP_OK : ESP_FAIL;
@@ -121,3 +143,11 @@ void motion_set_sensitivity(motion_sens_t sens)
 }
 
 void motion_set_enabled(bool en) { s_enabled = en; }
+
+void motion_set_active(bool active)
+{
+    if (active == s_active) return;
+    s_active = active;
+    s_reconfig = true;
+    if (s_task) xTaskNotifyGive(s_task);
+}

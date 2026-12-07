@@ -8,6 +8,8 @@
 #include "esp_err.h"
 #include "core/motion_classify.h"
 
-esp_err_t motion_start(void);
+/** active = false: Sensor aus, keine Weckungen (Menü „Uhr bei Bewegung“ aus) */
+esp_err_t motion_start(bool active);
+void      motion_set_active(bool active);
 void      motion_set_sensitivity(motion_sens_t sens);
 void      motion_set_enabled(bool en);

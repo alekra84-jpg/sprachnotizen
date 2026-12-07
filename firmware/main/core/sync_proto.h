@@ -30,6 +30,8 @@ typedef enum {
     SP_PUT_TEXT     = 0x20,
     SP_PUT_UPDATE   = 0x21,
     SP_DELETE       = 0x22,
+    SP_LIST_DELETED = 0x23,   /* am Rekorder gelöschte, schon übertragene Notizen (Phase 5) */
+    SP_ACK_DELETED  = 0x24,
     SP_BYE          = 0x30,
     SP_AUDIO_DATA   = 0x91,   /* Antwort auf GET_AUDIO, binär */
     SP_ERROR        = 0xFF,

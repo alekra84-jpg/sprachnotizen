@@ -15,4 +15,6 @@ esp_err_t qmi8658_read_accel_mg(int16_t *x, int16_t *y, int16_t *z);
 esp_err_t qmi8658_config_wom(uint8_t threshold_mg, int int_pin);
 /* Liest STATUS1 (löscht das WoM-Flag). true = Bewegung erkannt. */
 bool      qmi8658_wom_triggered(void);
+/** Sensor aus (Beschleunigung/Gyro/WoM ab), nur wenige µA */
+esp_err_t qmi8658_power_down(void);
 uint8_t   qmi8658_address(void);

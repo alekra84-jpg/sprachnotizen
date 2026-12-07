@@ -44,14 +44,26 @@ Die App erkennt den Rekorder an VID/PID (`res/xml/device_filter.xml`) und starte
 | 0x10 | LIST_PENDING | `{}` | `{notes:[{id, profile, created, duration, size}]}` | ja |
 | 0x11 | GET_AUDIO | `{id, offset, max}` | `AUDIO_DATA` (0x91), binär | ja |
 | 0x12 | ACK_AUDIO | `{id}` | `{ok}` | ja |
-| 0x20 | PUT_TEXT | Phase 5 | `not_implemented` | ja |
-| 0x21 | PUT_UPDATE | Phase 5 | `not_implemented` | ja |
-| 0x22 | DELETE | Phase 5 | `not_implemented` | ja |
+| 0x20 | PUT_TEXT | `{id, text, category}` | `{ok}` | ja |
+| 0x21 | PUT_UPDATE | `{id, text, category}` | `{ok}` | ja |
+| 0x22 | DELETE | `{id}` | `{ok}` | ja |
+| 0x23 | LIST_DELETED | `{}` | `{ids:[…]}` | ja |
+| 0x24 | ACK_DELETED | `{id}` | `{ok}` | ja |
 | 0x30 | BYE | `{}` | `{ok}`, Sitzung endet | nein |
 
 `profile` ist `"work"` oder `"private"`. `secret`, `nonce`, `mac` sind Base64 (Standardalphabet).
 `profile` je Notiz ab Firmware 0.3.8: Die App lehnt Notizen eines fremden Profils ab (doppelte Absicherung).
 `created` Unix-Zeit (UTC), `duration` in ms, `size` in Byte.
+
+Ab Firmware 0.5.0 (Phase 5):
+- **PUT_TEXT / PUT_UPDATE**: Text (UTF-8, höchstens 4000 Byte) und Kategorie (`idee`, `aufgabe`, `einkauf`,
+  `termin`, `sonstiges`; Groß-/Kleinschreibung egal, leer = keine, Unbekanntes = sonstiges). Der Rekorder
+  speichert den Text, setzt die Notiz auf „fertig“ (ungelesen) und **löscht erst danach sein Audio**.
+  Die App löscht ihre WAV-Kopie erst nach dieser Bestätigung. Beide Befehle verhalten sich gleich.
+- **DELETE**: Am Handy gelöschte Notiz auch am Rekorder löschen (ohne Grabstein).
+- **LIST_DELETED / ACK_DELETED**: Am Rekorder gelöschte, schon übertragene Notizen
+  (Grabsteine in `/sdcard/deleted.txt`, nur das eigene Profil). Die App löscht sie und bestätigt jede einzeln.
+- Fremdes Profil oder unbekannte ID: `not_found`. Für die App heißt das „dort schon weg“ – erledigt.
 
 **AUDIO_DATA** (0x91): `offset (u32 LE) | total (u32 LE) | Daten`. Höchstens 16 KiB je Block.
 Ein leerer Block bedeutet: Ende erreicht.
@@ -72,6 +84,9 @@ HELLO ─► paired?
 AUTH_BEGIN ─► nonce_dev
 AUTH (nonce_app, mac_app) ─► mac_dev (App prüft: Rekorder kennt das Geheimnis)
 SET_TIME
+LIST_DELETED ─► je ID: hier löschen ─► ACK_DELETED
+DELETE (Warteschlange der App)
+PUT_TEXT (fertige Texte), PUT_UPDATE (am Handy geänderte Texte)
 LIST_PENDING
 für jede Notiz: GET_AUDIO (offset 0, 16 KiB …) ─► vollständig gespeichert ─► ACK_AUDIO
 BYE
@@ -81,7 +96,9 @@ Robustheit:
 - Jeder Befehl ist wiederholbar. Ein wiederholtes `ACK_AUDIO` ändert nichts.
 - Die App speichert Teil-Downloads (`<id>.wav.part`) und setzt beim nächsten Mal am Ende fort.
 - Nach `ACK_AUDIO` gilt die Notiz auf dem Rekorder als „übertragen“. **Das Audio bleibt auf dem
-  Rekorder**, bis der Text angekommen ist (`PUT_TEXT`, Phase 5).
+  Rekorder**, bis der Text angekommen ist (`PUT_TEXT`).
+- Ältere Firmware antwortet auf die Phase-5-Befehle mit `not_implemented`/`unknown_command`:
+  Die App lässt ihre Warteschlangen dann einfach liegen.
 - Bricht die Verbindung ab, setzt der Rekorder die Sitzung zurück (USB getrennt oder 60 s ohne Daten).
 
 ## Kopplung und Anmeldung

@@ -32,6 +32,7 @@ class FakeRecorder(
     var failAfterBytes: Int = -1,                // Verbindungsabbruch simulieren
     var leakOtherProfile: Boolean = false,       // fehlerhafter Rekorder: bietet auch fremde Notizen an
     var putTextSupported: Boolean = false,       // vor Phase 5: not_implemented
+    val tombs: MutableList<Pair<String, String>> = mutableListOf(),   // am Rekorder gelöscht: (id, profile)
 ) : Transport {
     private val parser = FrameParser()
     private val out = ArrayDeque<ByteArray>()
@@ -40,6 +41,8 @@ class FakeRecorder(
     var candidate: Pair<String, Pair<ByteArray, String>>? = null
     val acked = mutableListOf<String>()
     val texts = mutableMapOf<String, String>()
+    val categories = mutableMapOf<String, String>()
+    val deleted = mutableListOf<String>()
     var sentAudio = 0
     var timeSet = 0L
 
@@ -107,9 +110,20 @@ class FakeRecorder(
                 out.addLast(Proto.encode(Proto.AUDIO_DATA, seq, b.array()))
             }
             Proto.ACK_AUDIO -> { acked += r.getString("id"); reply(type or Proto.RESP, seq, JSONObject().put("ok", true)) }
-            Proto.PUT_TEXT -> if (!putTextSupported) err(seq, "not_implemented") else {
-                texts[r.getString("id")] = r.getString("text"); reply(type or Proto.RESP, seq, JSONObject().put("ok", true))
+            Proto.PUT_TEXT, Proto.PUT_UPDATE -> if (!putTextSupported) err(seq, "not_implemented") else {
+                val id = r.getString("id")
+                if (notes.none { it.first == id && it.second == authed }) return err(seq, "not_found")
+                texts[id] = r.getString("text"); categories[id] = r.getString("category")
+                reply(type or Proto.RESP, seq, JSONObject().put("ok", true))
             }
+            Proto.DELETE -> if (!putTextSupported) err(seq, "not_implemented") else {
+                val id = r.getString("id")
+                if (!notes.removeIf { it.first == id && it.second == authed }) return err(seq, "not_found")
+                deleted += id; reply(type or Proto.RESP, seq, JSONObject().put("ok", true))
+            }
+            Proto.LIST_DELETED -> if (!putTextSupported) err(seq, "unknown_command") else
+                reply(type or Proto.RESP, seq, JSONObject().put("ids", JSONArray(tombs.filter { it.second == authed }.map { it.first })))
+            Proto.ACK_DELETED -> { tombs.removeIf { it.first == r.getString("id") }; reply(type or Proto.RESP, seq, JSONObject().put("ok", true)) }
             Proto.BYE -> reply(type or Proto.RESP, seq, JSONObject().put("ok", true))
             else -> err(seq, "unknown_command")
         }
@@ -169,7 +183,11 @@ class SyncClientTest {
     }
 
     @Test fun textsAreSentFirstAndConfirmed() {
-        val r = FakeRecorder(pairs = mutableMapOf(work.deviceId to (secret to "work")), putTextSupported = true)
+        val r = FakeRecorder(
+            pairs = mutableMapOf(work.deviceId to (secret to "work")), putTextSupported = true,
+            notes = mutableListOf(Triple("w0", "work", ByteArray(4)), Triple("w9", "work", ByteArray(4)))
+        )
+        r.acked += listOf("w0", "w9")
         val l = Outbox(listOf(OutgoingText("w0", "Reifen wechseln.", "Aufgabe"), OutgoingText("w9", "Milch.", "Einkauf")))
         val res = client(r).run(l)
         assertEquals(listOf("w0", "w9"), l.confirmed)
@@ -187,6 +205,57 @@ class SyncClientTest {
         assertEquals(emptyList<String>(), l.confirmed)     // bleibt in der Warteschlange
         assertEquals(0, res.textsSent)
         assertEquals(1, res.transferred)                   // Abgleich läuft trotzdem weiter
+    }
+
+    private class Phase5(
+        val texts: List<OutgoingText> = emptyList(), val updates: List<OutgoingText> = emptyList(), val deletions: List<String> = emptyList(),
+    ) : SyncListener {
+        val log = mutableListOf<String>()
+        override fun audioReceived(note: RemoteNote, file: File) = true
+        override fun textsToSend() = texts
+        override fun textSent(id: String) { log += "text:$id" }
+        override fun updatesToSend() = updates
+        override fun updateSent(id: String) { log += "update:$id" }
+        override fun deletionsToSend() = deletions
+        override fun deletionSent(id: String) { log += "delete:$id" }
+        override fun deletedOnRecorder(id: String) { log += "gone:$id" }
+    }
+
+    private val silence = ByteArray(10)
+
+    @Test fun deletionsAndUpdatesGoBothWays() {
+        val r = FakeRecorder(
+            pairs = mutableMapOf(work.deviceId to (secret to "work")), putTextSupported = true,
+            notes = mutableListOf(Triple("w1", "work", silence), Triple("w2", "work", silence), Triple("p1", "private", silence)),
+            tombs = mutableListOf("w7" to "work", "p7" to "private"),
+        )
+        r.acked += listOf("w1", "w2", "p1")
+        val l = Phase5(
+            texts = listOf(OutgoingText("w2", "Brot.", "Einkauf")),
+            updates = listOf(OutgoingText("w1", "Neuer Text", "Idee")),
+            deletions = listOf("w2", "p1", "w5"),     // w2 hat einen Text in der Warteschlange, p1 ist fremd, w5 gibt es nicht
+        )
+        val res = client(r).run(l)
+        // Reihenfolge: am Rekorder Gelöschtes, dann Löschungen, dann Texte, dann Änderungen
+        assertEquals(listOf("gone:w7", "delete:w2", "delete:p1", "delete:w5", "text:w2", "update:w1"), l.log)
+        assertEquals(listOf("w2"), r.deleted)                       // fremdes Profil bleibt
+        assertTrue(r.notes.any { it.first == "p1" })
+        assertEquals("Neuer Text", r.texts["w1"])
+        assertEquals("Idee", r.categories["w1"])
+        assertFalse(r.texts.containsKey("w2"))                      // schon gelöscht: not_found, gilt als erledigt
+        assertEquals(listOf("p7" to "private"), r.tombs)            // nur eigene Grabsteine bestätigt
+        assertEquals(1, res.deletedHere)
+        assertEquals(1, res.deletionsSent)
+        assertEquals(1, res.updatesSent)
+        assertEquals(0, res.textsSent)
+    }
+
+    @Test fun oldFirmwareKeepsDeletionsQueued() {
+        val r = FakeRecorder(pairs = mutableMapOf(work.deviceId to (secret to "work")), notes = mutableListOf(Triple("w1", "work", audioW)))
+        val l = Phase5(updates = listOf(OutgoingText("w0", "x", "Idee")), deletions = listOf("w9"))
+        val res = client(r).run(l)
+        assertEquals(emptyList<String>(), l.log)
+        assertEquals(1, res.transferred)
     }
 
     @Test fun rejectedPairingStops() {

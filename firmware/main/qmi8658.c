@@ -130,3 +130,10 @@ bool qmi8658_wom_triggered(void)
 }
 
 uint8_t qmi8658_address(void) { return s_addr; }
+
+esp_err_t qmi8658_power_down(void)
+{
+    esp_err_t err = reset_chip();                       /* löscht auch die WoM-Einstellung */
+    if (err != ESP_OK) return err;
+    return i2c_dev_update_bits(s_dev, REG_CTRL7, 0x03, 0x00);
+}

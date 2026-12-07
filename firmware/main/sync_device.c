@@ -1,5 +1,6 @@
 #include "sync_device.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include "esp_log.h"
@@ -110,6 +111,39 @@ static int d_mark(void *c, const char *id)
     return r;
 }
 
+static int d_put_text(void *c, const char *id, const char *text, const char *cat)
+{
+    sync_device_close();                   /* WAV ggf. noch geöffnet: wird gleich gelöscht */
+    esp_err_t e = notes_set_text(id, text, note_category_parse(cat));
+    if (e == ESP_OK) app_post(EV_NOTES_CHANGED, 0);
+    return e == ESP_OK ? 0 : e == ESP_ERR_NOT_FOUND ? -2 : -1;
+}
+
+static int d_delete(void *c, const char *id)
+{
+    /* Vom Handy gelöscht: kein Grabstein nötig */
+    sync_device_close();
+    esp_err_t e = notes_delete(id, false);
+    if (e == ESP_OK) app_post(EV_NOTES_CHANGED, 0);
+    return e == ESP_OK ? 0 : e == ESP_ERR_NOT_FOUND ? -2 : -1;
+}
+
+static size_t d_list_deleted(void *c, uint8_t type, char (*ids)[32], size_t max)
+{
+    note_tomb_t *t = malloc(sizeof(note_tomb_t) * NOTES_TOMB_MAX);
+    if (!t) return 0;
+    size_t n = notes_tombs(t, NOTES_TOMB_MAX), k = 0;
+    for (size_t i = 0; i < n && k < max; i++) {
+        const profile_t *p = settings_profile(t[i].profile);
+        uint8_t ty = (p && p->type == PROFILE_PRIVATE) ? SYNC_TYPE_PRIVATE : SYNC_TYPE_WORK;
+        if (ty == type) strlcpy(ids[k++], t[i].id, 32);
+    }
+    free(t);
+    return k;
+}
+
+static void d_ack_deleted(void *c, const char *id) { notes_tomb_remove(id); }
+
 static void d_random(void *c, uint8_t *b, size_t n) { esp_fill_random(b, n); }
 
 static void d_event(void *c, sync_event_t ev, int a, int b)
@@ -140,6 +174,10 @@ void sync_device_ops(sync_ops_t *ops)
     ops->note_info = d_info;
     ops->read_audio = d_read;
     ops->mark_transferred = d_mark;
+    ops->put_text = d_put_text;
+    ops->delete_note = d_delete;
+    ops->list_deleted = d_list_deleted;
+    ops->ack_deleted = d_ack_deleted;
     ops->random = d_random;
     ops->event = d_event;
     ops->fw_version = APP_VERSION;

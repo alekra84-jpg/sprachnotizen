@@ -23,7 +23,7 @@ static void defaults(settings_t *s)
     s->active_profile = s->profiles[0].id;
     s->show_both = false;
     s->beep = true;
-    s->clock_on_motion = true;
+    s->clock_on_motion = false;     /* aus: Tragen weckt sonst 500–700× pro Stunde (Messung 07.12.) */
     s->clock_secs = 8;
     s->motion_sens = MOTION_SENS_MID;
     s->auto_sync = true;

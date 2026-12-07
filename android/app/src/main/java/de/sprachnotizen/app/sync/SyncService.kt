@@ -88,6 +88,13 @@ class SyncService : Service() {
                 override fun alreadyHave(id: String) = db.exists(id)
                 override fun textsToSend() = db.unsent(profile).map { OutgoingText(it.id, it.text, it.category) }
                 override fun textSent(id: String) = db.markSent(id)
+                override fun updatesToSend() = db.unsentUpdates(profile).map { OutgoingText(it.id, it.text, it.category) }
+                override fun updateSent(id: String) = db.updateSent(id)
+                override fun deletionsToSend() = db.pendingDeletions(profile)
+                override fun deletionSent(id: String) = db.deletionSent(id)
+                override fun deletedOnRecorder(id: String) {
+                    if (db.deleteFromRecorder(id)) update { it.copy(revision = it.revision + 1) }
+                }
                 override fun audioReceived(note: RemoteNote, file: File): Boolean {
                     // Format gleich prüfen: falsches Format nicht bestätigen, Aufnahme bleibt auf dem Rekorder
                     try { AudioPrep.readWav(file) } catch (e: WavFormatException) {
@@ -110,6 +117,9 @@ class SyncService : Service() {
                 append(if (r.transferred == 0) "Abgleich fertig, nichts Neues" else "✓ ${r.transferred} Notiz${if (r.transferred == 1) "" else "en"} übertragen")
                 if (waiting > 0) append(", $waiting in Umwandlung")
                 if (r.textsSent > 0) append(", ${r.textsSent} Text${if (r.textsSent == 1) "" else "e"} zurückgeschickt")
+                if (r.updatesSent > 0) append(", ${r.updatesSent} Änderung${if (r.updatesSent == 1) "" else "en"} übertragen")
+                val del = r.deletionsSent + r.deletedHere
+                if (del > 0) append(", $del Löschung${if (del == 1) "" else "en"} abgeglichen")
                 if (formatErrors > 0) append("\n$formatErrors Aufnahme(n) mit falschem Audioformat – bleiben auf dem Rekorder")
             }
             finish(msg, formatErrors > 0)

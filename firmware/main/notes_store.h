@@ -23,8 +23,19 @@ note_t   *notes_find(const char *id);
 esp_err_t notes_add(const note_t *n);
 /* Nach Änderung einer Notiz: Datei neu schreiben */
 esp_err_t notes_save_all(void);
-/* Notiz samt Aufnahme-Datei löschen (nur auf dem Rekorder; das Handy behält seine Kopie) */
-esp_err_t notes_delete(const char *id);
+/* Notiz samt Aufnahme-Datei löschen. remember = true (am Gerät gelöscht): War sie schon beim Handy,
+ * wird ihre id vorgemerkt, damit das Handy sie beim nächsten Abgleich ebenfalls löscht (Phase 5). */
+esp_err_t notes_delete(const char *id, bool remember);
+
+/* Text vom Handy übernehmen (PUT_TEXT/PUT_UPDATE): Text, Kategorie, Status „fertig“, ungelesen.
+ * Danach wird die Aufnahme-Datei gelöscht – das Handy hat sie. ESP_ERR_NOT_FOUND, wenn unbekannt. */
+esp_err_t notes_set_text(const char *id, const char *text, note_category_t cat);
+
+/* Am Gerät gelöschte, schon übertragene Notizen (Grabsteine), für das Handy */
+#define NOTES_TOMB_MAX 64
+typedef struct { char id[NOTE_ID_LEN]; uint8_t profile; } note_tomb_t;
+size_t    notes_tombs(note_tomb_t *out, size_t max);
+void      notes_tomb_remove(const char *id);
 
 size_t    notes_pending_count(int profile);    /* profile < 0: alle */
 size_t    notes_unread_count(int profile);

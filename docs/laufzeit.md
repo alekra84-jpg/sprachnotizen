@@ -64,7 +64,8 @@ unix;prozent;mV;laedt;usb;laufzeit_min;display_an_s;display_ein;weck_taste;weck_
 ```
 
 - Akku voll laden, Kabel ab, normal benutzen oder liegen lassen.
-- Am Ende SD-Karte auslesen oder `python serial_log.py --send power -t 3` (zeigt den aktuellen Stand).
+- Am Ende auslesen: ab Firmware 0.5.1 `python serial_log.py --send powercsv -t 15 -o power.log`
+  (ganze Datei zwischen `POWERCSV BEGIN`/`END`), aktueller Stand: `--send power -t 3`.
 - Aus Spannungs-/Prozentverlauf und `laufzeit_min` ergibt sich der mittlere Verbrauch;
   `display_an_s` und die Weck-Zähler zeigen, wodurch er entsteht (z. B. Fehlauslösungen der Bewegung).
 
@@ -73,3 +74,61 @@ Genauer geht es mit einem USB-Strommessgerät zwischen Akku und Gerät (später,
 ## Messung 2 – Firmware 0.3.1
 
 (folgt)
+
+## Messung 3 – Alltag 07.12.2026, Firmware 0.5.0
+
+Rohdaten: `docs/messungen/power_2026-12-07.csv` (Zeiten unten in MEZ). Nennkapazität 1000 mAh angenommen;
+die Prozentanzeige des AXP2101 springt zeitweise (z. B. 15:13–15:43: −15 % in 30 min), Einzelwerte daher
+nur grob, Summen über mehrere Stunden sind belastbarer.
+
+| Abschnitt | Dauer | Akku | Display an | Weckungen IMU | mittlerer Strom |
+|---|---|---|---|---|---|
+| 07.12. 00:29–09:59, liegt (Nacht) | 9,5 h | 97 → 69 % | 22 s | 3 | **ca. 30 mA** |
+| 10:00–13:14, wenig benutzt | 3,2 h | 69 → 61 % | 2,5 min | 52 | ca. 25 mA |
+| 13:14–20:38, getragen/benutzt | 7,4 h | 61 → 4 % | ca. 14 min | ca. 5000 | ca. 75 mA |
+| gesamt 00:29–20:38 | 20,2 h | 97 → 4 % | | | **ca. 46 mA** |
+| Abend 22:02–00:17 (nach Laden) | 2,3 h | 92 → 85 % | 2 min | ca. 1600 | ca. 30 mA |
+
+Ergebnis: **ca. 20 h statt der geforderten 2 Arbeitstage.** Zwei getrennte Ursachen:
+
+1. **Grundverbrauch ohne jede Aktivität ca. 25–30 mA** (Nacht: Display 22 s, 3 Weckungen). Leichtschlaf
+   sollte wenige mA brauchen – der Rekorder schläft also kaum oder etwas zieht dauerhaft Strom.
+   Kandidaten: Abfrage alle 250 ms wegen der hängenden PMU-Leitung, ein gehaltener `esp_pm`-Lock,
+   Panel im Schlaf statt Tiefschlaf (seit 0.3.3), SD-Karte, nicht abgeschaltete Versorgungen (ALDO/BLDO
+   des AXP2101 für Codec, Touch, IMU).
+2. **Bewegungsweckungen beim Tragen: 500–700 pro Stunde** (eine alle 5–7 s), aber nur ca. 1 von 100
+   schaltet das Display ein. Jede Weckung kostet Rechenzeit – die Erkennung muss beim Tragen viel
+   seltener wecken (Schwelle/Dauer im IMU, Pause nach Fehlauslösung).
+
+Weitere Befunde:
+- **Unerwarteter Neustart 07.12. 14:58** bei 47 % (Zähler auf 0, Anlass „start“). Grund unbekannt –
+  `power.csv` speichert den Reset-Grund noch nicht.
+- 20:38 zwei Neustarts bei 4 % (3,46 V): vermutlich Unterspannung, erwartbar.
+
+Nächste Schritte: Reset-Grund und Leichtschlaf-Anteil (`CONFIG_PM_PROFILING`) mitschreiben, dann
+Grundverbrauch gezielt senken; Bewegungserkennung entprellen.
+
+
+## Firmware 0.5.2 – Bewegungserkennung abschaltbar, Uhr per Taste 1
+
+- Menü „Uhr bei Bewegung: aus“ schaltet jetzt wirklich ab: IMU in den Power-down, Weck-Pin aus, keine
+  Weckungen mehr (vorher unterdrückte „aus“ nur die Uhr, gemessen und geweckt wurde weiter).
+  Neue Geräte starten mit „aus“; vorhandene Einstellungen bleiben, also einmal im Menü umschalten.
+- **Taste 1 (BOOT, GPIO0)** zeigt die Uhr wie beim Anheben (Dauer wie eingestellt), nochmal drücken = aus.
+  Zählt in `power.csv` unter `weck_taste` mit.
+- Nächste Messung: gleicher Alltag mit Bewegung aus → zeigt, wie viel vom Tagesverbrauch die
+  Bewegungsweckungen waren und wie hoch der Grundverbrauch allein ist.
+
+## Hänger (07.12. ca. 14:58 und 08.12. ca. 00:18)
+
+Zweimal reagierte der Rekorder auf keine Eingabe mehr und wurde von Hand neu gestartet. Am 08.12. hat die
+Akku-Aufgabe um 00:17 noch ihre Zeile geschrieben, das System lief also, nur Bedienung/Anzeige standen –
+vermutlich eine Verklemmung (z. B. LVGL-Sperre, Display-Umschaltung oder Notizen-Sperre), kein Absturz.
+
+Firmware 0.5.3: **Hänger-Wächter.** app- und input-Aufgabe melden jeden Schritt; steht eine zu lange
+(app 150 s, input 60 s), schreibt der Rekorder Aufgabe, Schritt und Ereignis nach `/sdcard/haenger.txt`
+und startet selbst neu. Auslesen: `python release/serial_log.py --send haenger -t 5`.
+`power.csv` vermerkt außerdem den Startgrund (`start:ein`, `start:software`, `start:absturz`,
+`start:watchdog`, `start:unterspannung` …).
+Schritte app: 1 warten, 2 LVGL-Sperre holen, 3 Ereignis (arg = Ereignistyp), 4 tick, 5 Display schalten.
+Schritte input: 1 schläft, 2 geweckt, 3 Tasten abfragen.
