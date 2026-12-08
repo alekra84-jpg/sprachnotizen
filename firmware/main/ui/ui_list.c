@@ -1,4 +1,5 @@
-/* Notizenliste (nach Tag gruppiert, neueste oben) und Vollansicht einer Notiz */
+/* Notizenliste (Tagesbaum, neueste oben) und Vollansicht einer Notiz */
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -80,47 +81,166 @@ static void add_card(lv_obj_t *parent, note_t *n, bool show_profile)
     lv_label_set_long_mode(txt, LV_LABEL_LONG_MODE_DOTS);
 }
 
+/* ---------- Tagesbaum ----------
+ * Jeder Tag ist ein Knoten: Kopfzeile „+ Gestern · 08.12.   12“, Antippen klappt auf/zu.
+ * Der neueste Tag öffnet sich von selbst (auch nach Mitternacht mit der ersten neuen Notiz),
+ * sonst bleibt der Zustand, wie der Nutzer ihn gesetzt hat (bis zum Neustart).
+ */
+#define DAYS_MAX 64
+#define DAYS_OPEN_MAX 16
+
+typedef struct {
+    int32_t day;
+    size_t  first;          /* Index der ersten (neuesten) Notiz des Tages */
+    int     count, unread, waiting;
+} day_group_t;
+
+static int32_t s_open[DAYS_OPEN_MAX];
+static int     s_open_n;
+static int32_t s_auto_day = INT32_MIN;   /* zuletzt automatisch geöffneter (neuester) Tag */
+static bool    s_keep_scroll;
+
+static bool day_is_open(int32_t day)
+{
+    for (int i = 0; i < s_open_n; i++) if (s_open[i] == day) return true;
+    return false;
+}
+
+static void day_set_open(int32_t day, bool open)
+{
+    for (int i = 0; i < s_open_n; i++) {
+        if (s_open[i] != day) continue;
+        if (!open) s_open[i] = s_open[--s_open_n];
+        return;
+    }
+    if (!open) return;
+    if (s_open_n == DAYS_OPEN_MAX) memmove(s_open, s_open + 1, sizeof(s_open[0]) * --s_open_n);   /* ältesten Eintrag vergessen */
+    s_open[s_open_n++] = day;
+}
+
+static void on_day(lv_event_t *e)
+{
+    /* Nicht hier neu aufbauen (löscht das Objekt, das gerade das Ereignis bearbeitet) */
+    app_post(EV_UI_TOGGLE_DAY, (int32_t)(intptr_t)lv_event_get_user_data(e));
+}
+
+void ui_list_toggle_day(int32_t day)
+{
+    day_set_open(day, !day_is_open(day));
+    s_keep_scroll = true;
+    ui_list_rebuild();
+}
+
+static void add_day_header(lv_obj_t *parent, const day_group_t *g, time_t created, time_t now, bool open, bool first)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, lv_pct(100), 56);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 12, 0);
+    lv_obj_set_style_pad_hor(row, 6, 0);
+    lv_obj_set_style_radius(row, 12, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(COL_CARD_PRESSED), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_set_style_margin_top(row, first ? 0 : 6, 0);
+    lv_obj_set_scrollable(row, false);
+    lv_obj_add_event_cb(row, on_day, LV_EVENT_CLICKED, (void *)(intptr_t)g->day);
+
+    /* + zu / – auf (die Schrift enthält keine Pfeildreiecke) */
+    lv_obj_t *sign = ui_label(row, &font_ui_40_semi, g_pal.accent, open ? "\xE2\x80\x93" : "+");
+    lv_obj_set_width(sign, 30);
+    lv_obj_set_style_text_align(sign, LV_TEXT_ALIGN_CENTER, 0);
+
+    char lbl[48];
+    daygroup_label(created, now, lbl, sizeof(lbl));
+    lv_obj_t *t = ui_label(row, &font_ui_28, g_pal.accent, lbl);
+    lv_obj_set_flex_grow(t, 1);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+
+    /* rechts: ⏳ wartend · ● ungelesen · Anzahl */
+    char b[16];
+    if (g->waiting) {
+        snprintf(b, sizeof(b), "\xE2\x8F\xB3%d", g->waiting);
+        ui_label(row, &font_ui_28, COL_TEXT_DIM, b);
+    }
+    if (g->unread) {
+        snprintf(b, sizeof(b), "\xE2\x97\x8F%d", g->unread);
+        ui_label(row, &font_ui_28, g_pal.accent, b);
+    }
+    snprintf(b, sizeof(b), "%d", g->count);
+    ui_label(row, &font_ui_28, COL_TEXT_DIM, b);
+}
+
 void ui_list_rebuild(void)
 {
+    int32_t scroll = s_keep_scroll ? lv_obj_get_scroll_y(s_list_box) : 0;
+    bool keep = s_keep_scroll;
+    s_keep_scroll = false;
     lv_obj_clean(s_list_box);
     settings_t *st = settings_get();
     int filter = st->show_both ? -1 : st->active_profile;
     time_t now = time(NULL);
-    int32_t last_day = INT32_MIN;
-    int shown = 0, hidden = 0;
+
+    static day_group_t groups[DAYS_MAX];   /* nur aus der LVGL-/app-Aufgabe benutzt */
+    int ng = 0, older = 0, shown = 0, hidden = 0;
 
     notes_lock();
+    /* 1. Durchgang: Tage zählen (Liste ist neueste zuerst sortiert) */
     for (size_t i = 0; i < notes_count(); i++) {
         note_t *n = notes_at(i);
         if (!note_visible(n, filter)) continue;
-        if (shown >= LIST_MAX_CARDS) { hidden++; continue; }
         int32_t day = daygroup_day_number((time_t)n->created);
-        if (day != last_day) {
-            char lbl[48];
-            daygroup_label((time_t)n->created, now, lbl, sizeof(lbl));
-            lv_obj_t *h = ui_label(s_list_box, &font_ui_28, g_pal.accent, lbl);
-            lv_obj_set_style_pad_top(h, last_day == INT32_MIN ? 0 : 10, 0);
-            last_day = day;
+        if (!ng || groups[ng - 1].day != day) {
+            if (ng == DAYS_MAX) { older++; continue; }
+            groups[ng++] = (day_group_t){ .day = day, .first = i };
         }
-        add_card(s_list_box, n, filter < 0);
-        shown++;
+        day_group_t *g = &groups[ng - 1];
+        if (g->day != day) { older++; continue; }
+        g->count++;
+        if (n->status == NOTE_DONE && !n->read) g->unread++;
+        if (n->status != NOTE_DONE) g->waiting++;
+    }
+    /* Neuester Tag öffnet sich von selbst, sobald er neu ist */
+    if (ng && groups[0].day != s_auto_day) {
+        s_auto_day = groups[0].day;
+        day_set_open(s_auto_day, true);
+    }
+
+    /* 2. Durchgang: Kopfzeilen und Karten der offenen Tage */
+    for (int k = 0; k < ng; k++) {
+        day_group_t *g = &groups[k];
+        bool open = day_is_open(g->day);
+        add_day_header(s_list_box, g, (time_t)notes_at(g->first)->created, now, open, k == 0);
+        if (!open) continue;
+        int left = g->count;
+        for (size_t i = g->first; i < notes_count() && left > 0; i++) {
+            note_t *n = notes_at(i);
+            if (!note_visible(n, filter)) continue;
+            if (daygroup_day_number((time_t)n->created) != g->day) break;
+            left--;
+            if (shown >= LIST_MAX_CARDS) { hidden++; continue; }
+            add_card(s_list_box, n, filter < 0);
+            shown++;
+        }
     }
     notes_unlock();
 
-    if (shown == 0) {
+    if (ng == 0) {
         lv_obj_t *l = ui_label(s_list_box, &font_ui_34, COL_TEXT_DIM,
                                "Noch keine Notizen.\n\nRechte Taste halten und sprechen.");
         lv_obj_set_width(l, lv_pct(100));
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_pad_top(l, 40, 0);
-    } else if (hidden) {
+    } else if (hidden || older) {
         char b[64];
-        snprintf(b, sizeof(b), "%d ältere Notizen in der App", hidden);
+        snprintf(b, sizeof(b), "%d weitere Notizen in der App", hidden + older);
         lv_obj_t *l = ui_label(s_list_box, &font_ui_28, COL_TEXT_FAINT, b);
         lv_obj_set_style_pad_ver(l, 12, 0);
     }
-    lv_obj_scroll_to_y(s_list_box, 0, LV_ANIM_OFF);
+    lv_obj_update_layout(s_list_box);
+    lv_obj_scroll_to_y(s_list_box, keep ? scroll : 0, LV_ANIM_OFF);
 }
 
 lv_obj_t *ui_list_screen_create(void)

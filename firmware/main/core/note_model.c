@@ -15,10 +15,12 @@ void note_make_id(time_t created, uint16_t rnd, char out[NOTE_ID_LEN])
 }
 
 static const char *STATUS_STR[] = { "pending", "transferred", "done" };
-static const char *CAT_KEY[]    = { "", "idee", "aufgabe", "einkauf", "termin", "sonstiges" };
-static const char *CAT_LABEL[]  = { "", "Idee", "Aufgabe", "Einkauf", "Termin", "Sonstiges" };
+/* Reihenfolge = note_category_t; neue Kategorien hinten anhängen (gespeichert wird der Schlüssel) */
+static const char *CAT_KEY[]    = { "", "idee", "aufgabe", "einkauf", "termin", "sonstiges", "notiz", "erinnerung" };
+static const char *CAT_LABEL[]  = { "", "Idee", "Aufgabe", "Einkauf", "Termin", "Sonstiges", "Notiz", "Erinnerung" };
 static const uint32_t CAT_COLOR[] = { CAT_COLOR_SONSTIGES, CAT_COLOR_IDEE, CAT_COLOR_AUFGABE,
-                                      CAT_COLOR_EINKAUF, CAT_COLOR_TERMIN, CAT_COLOR_SONSTIGES };
+                                      CAT_COLOR_EINKAUF, CAT_COLOR_TERMIN, CAT_COLOR_SONSTIGES,
+                                      CAT_COLOR_NOTIZ, CAT_COLOR_ERINNERUNG };
 
 const char *note_status_str(note_status_t s) { return (unsigned)s < 3 ? STATUS_STR[s] : "pending"; }
 

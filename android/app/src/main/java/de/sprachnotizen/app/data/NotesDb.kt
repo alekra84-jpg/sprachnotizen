@@ -157,7 +157,10 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
         for (note in query("WHERE status IN (?, ?) AND category IN ('Sonstiges', '')", arrayOf(NoteStatus.DONE, NoteStatus.SENT))) {
             val (cat, text) = f(note.text)
             if (cat != note.category || text != note.text) {
-                update(note.id, ContentValues().apply { put("category", cat); put("text", text) }); n++
+                update(note.id, ContentValues().apply {
+                    put("category", cat); put("text", text)
+                    if (note.status == NoteStatus.SENT) put("edited", 1)   // Rekorder bekommt die neue Fassung (PUT_UPDATE)
+                }); n++
             }
         }
         return n

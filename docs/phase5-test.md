@@ -34,3 +34,13 @@ Auswertung: `docs/laufzeit.md` (Messung im Alltag).
 Auffälligkeiten gemeldet. Stand am Rekorder danach: 12 Notizen, alle „fertig“ mit Text und Kategorie
 (2× Einkauf, 1× Idee, 9× Sonstiges), keine wartende Aufnahme, Audio jeweils nach dem Text gelöscht.
 Kein Hänger über 23 h.
+
+## Nachtrag 0.6.0 – Tagesbaum und neue Stichwörter
+
+| # | Schritt | Erwartung | Ergebnis |
+|---|---|---|---|
+| 8 | Liste am Rekorder öffnen | Je Tag eine Kopfzeile „+/– Tag · Datum“, rechts ⏳ wartend, ● ungelesen, Anzahl; nur der neueste Tag ist offen | |
+| 9 | Älteren Tag antippen, nochmal antippen | Klappt auf/zu, Liste springt nicht nach oben | |
+| 10 | „Notiz: …“ und „Erinnere mich, …“ aufnehmen, abgleichen | Kategorien „Notiz“ (grau-blau) und „Erinnerung“ (türkis) in App und Rekorder, Stichwort aus dem Text entfernt | |
+| 11 | Bestehende „Sonstiges“-Notizen, die mit „Notiz“/„Erinnerung“ beginnen | Nach dem App-Start neu eingeordnet, beim nächsten Abgleich auch am Rekorder | |
+

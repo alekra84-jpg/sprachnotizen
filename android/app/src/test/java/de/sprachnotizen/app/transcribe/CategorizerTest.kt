@@ -34,6 +34,16 @@ class CategorizerTest {
         check("Termin am Dienstag um 10 Uhr beim Zahnarzt.", "Termin", "Am Dienstag um 10 Uhr beim Zahnarzt.")
     }
 
+    @Test fun reminderAndNote() {
+        check("Erinnerung: Mama anrufen.", "Erinnerung", "Mama anrufen.")
+        check("Erinnere mich, morgen den Müll rauszustellen.", "Erinnerung", "Morgen den Müll rauszustellen.")
+        check("Eine Erinnerung. Reifen ab Oktober.", "Erinnerung", "Reifen ab Oktober.")
+        check("Notiz. Kundennummer 4711.", "Notiz", "Kundennummer 4711.")
+        check("Die Notiz: Code für das Tor ist 1234.", "Notiz", "Code für das Tor ist 1234.")
+        check("Notizen durchsehen.", "Sonstiges", "Notizen durchsehen.")      // „Notizen“ ist nicht „Notiz“
+        check("Erinnern wir uns an früher.", "Sonstiges", "Erinnern wir uns an früher.")
+    }
+
     @Test fun other() {
         check("Morgen früh die Lieferung prüfen.", "Sonstiges", "Morgen früh die Lieferung prüfen.")
         check("Ideen sammeln für das Fest.", "Sonstiges", "Ideen sammeln für das Fest.")    // „Ideen“ ist nicht „Idee“

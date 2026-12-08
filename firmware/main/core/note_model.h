@@ -21,7 +21,7 @@
 #define PROFILE_MAX    8
 
 typedef enum { NOTE_PENDING = 0, NOTE_TRANSFERRED, NOTE_DONE } note_status_t;
-typedef enum { CAT_NONE = 0, CAT_IDEE, CAT_AUFGABE, CAT_EINKAUF, CAT_TERMIN, CAT_SONSTIGES, CAT_COUNT } note_category_t;
+typedef enum { CAT_NONE = 0, CAT_IDEE, CAT_AUFGABE, CAT_EINKAUF, CAT_TERMIN, CAT_SONSTIGES, CAT_NOTIZ, CAT_ERINNERUNG, CAT_COUNT } note_category_t;
 
 typedef struct {
     char            id[NOTE_ID_LEN];

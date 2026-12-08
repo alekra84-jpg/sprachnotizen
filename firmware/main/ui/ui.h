@@ -15,6 +15,7 @@ void ui_init(void);
 void ui_apply_theme(void);               /* nach Profilwechsel */
 ui_screen_t ui_current(void);
 
+void ui_list_toggle_day(int32_t day);      /* Tag in der Liste auf-/zuklappen, Scrollposition bleibt */
 void ui_show_list(void);                 /* baut die Liste neu auf und zeigt sie */
 void ui_show_detail(const char *note_id);
 void ui_show_menu(void);

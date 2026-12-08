@@ -188,6 +188,10 @@ static void handle(const app_event_t *ev)
         }
         break;
 
+    case EV_UI_TOGGLE_DAY:
+        if (ui_current() == UI_LIST) ui_list_toggle_day(ev->arg);
+        break;
+
     case EV_UI_TAP_CLOCK:
         if (s_disp == DISP_CLOCK) wake_to_list();
         break;

@@ -57,7 +57,7 @@ Die App erkennt den Rekorder an VID/PID (`res/xml/device_filter.xml`) und starte
 
 Ab Firmware 0.5.0 (Phase 5):
 - **PUT_TEXT / PUT_UPDATE**: Text (UTF-8, höchstens 4000 Byte) und Kategorie (`idee`, `aufgabe`, `einkauf`,
-  `termin`, `sonstiges`; Groß-/Kleinschreibung egal, leer = keine, Unbekanntes = sonstiges). Der Rekorder
+  `termin`, `erinnerung`, `notiz` (ab 0.6.0), `sonstiges`; Groß-/Kleinschreibung egal, leer = keine, Unbekanntes = sonstiges). Der Rekorder
   speichert den Text, setzt die Notiz auf „fertig“ (ungelesen) und **löscht erst danach sein Audio**.
   Die App löscht ihre WAV-Kopie erst nach dieser Bestätigung. Beide Befehle verhalten sich gleich.
 - **DELETE**: Am Handy gelöschte Notiz auch am Rekorder löschen (ohne Grabstein).
