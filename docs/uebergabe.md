@@ -11,9 +11,9 @@ offline, vor jeder Werkzeug-Installation und vor dem Flashen fragen.
 | 1 Inbetriebnahme | ✓ am Gerät getestet | `docs/phase1-test.md`, `docs/hardware.md` |
 | 2 Aufnahme + Oberfläche, Profile, Standby-Uhr | ✓ am Gerät getestet | `docs/phase2-test.md` |
 | 3 USB-Protokoll, Kopplung, Android-App (nur Audio holen) | ✓ mit Privathandy getestet (06.12.), Abbruch bei langer Aufnahme offen | `docs/phase3-test.md`, `docs/protocol.md` |
-| 7 (vorgezogen) Stromsparen | Aufwachen ✓; Alltag 07.12. (0.5.0): **ca. 20 h, Ziel 2 Tage verfehlt** – Grundverbrauch ca. 30 mA, viele Bewegungsweckungen | `docs/laufzeit.md` |
+| 7 (vorgezogen) Stromsparen | Aufwachen ✓; Alltag 08.12. (0.5.3, Bewegung aus): **ca. 15 mA, hochgerechnet 2,5–2,8 Tage ✓** (07.12. mit Bewegung: 46 mA, 20 h) | `docs/laufzeit.md` |
 | 4 Whisper | fast fertig (App 0.4.4): Schritte 1–6 und Liste ✓, offen: Test mit Arbeitshandy und je 10 echten Notizen | `docs/phase4-test.md` |
-| 5 Texte zurück, Änderungen, Löschen in beide Richtungen (Firmware 0.5.0, App 0.5.0) | gebaut, Tests grün; Test am Gerät offen | `docs/phase5-test.md`, `docs/protocol.md` |
+| 5 Texte zurück, Änderungen, Löschen in beide Richtungen (Firmware 0.5.0, App 0.5.0) | ✓ im Alltag getestet (08.12., Privathandy) | `docs/phase5-test.md`, `docs/protocol.md` |
 | 6 BLE | offen | |
 
 Firmware 0.3.0 hielt im Ruhezustand nur ca. 14 h (~70 mA). 0.3.1 soll das beheben (Leichtschlaf,

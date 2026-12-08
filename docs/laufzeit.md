@@ -132,3 +132,27 @@ und startet selbst neu. Auslesen: `python release/serial_log.py --send haenger -
 `start:watchdog`, `start:unterspannung` …).
 Schritte app: 1 warten, 2 LVGL-Sperre holen, 3 Ereignis (arg = Ereignistyp), 4 tick, 5 Display schalten.
 Schritte input: 1 schläft, 2 geweckt, 3 Tasten abfragen.
+
+## Messung 4 – Alltag 08.12.2026, Firmware 0.5.3, Bewegungserkennung aus
+
+Rohdaten: `docs/messungen/power_2026-12-08.csv`. Kein Hänger, kein Neustart (Laufzeit am Ende 23,4 h am Stück,
+`haenger.txt` leer). Einmal kurz geladen beim Abgleich (13:12, +3 %).
+
+| Abschnitt | Dauer | Akku | Display an | Key3/BOOT | mittlerer Strom |
+|---|---|---|---|---|---|
+| 08.12. 01:27–09:12, liegt (Nacht) | 7,8 h | 95 → 88 % | 0 s | 0 | **ca. 9 mA** (07.12.: ca. 30 mA) |
+| 09:12–13:12, benutzt | 4 h | 88 → 83 % | ca. 6 min | 17 | ca. 13 mA |
+| 13:27–23:57, benutzt | 10,5 h | 86 → 66 % | ca. 2 min | 23 | ca. 19 mA |
+| gesamt 00:43–23:57 (ohne Ladung) | 23,2 h | −36 % | ca. 10 min, 41× | 55 | **ca. 15 mA** |
+
+Ergebnis: **Verbrauch etwa auf ein Drittel gesunken (46 → 15 mA); hochgerechnet ca. 2,5–2,8 Tage** –
+das Ziel von 2 Arbeitstagen ist erreicht (Prozentanzeige unter ca. 20 % fällt erfahrungsgemäß schneller).
+
+Auffällig: Auch nachts sank der Verbrauch von ca. 30 auf ca. 9 mA, obwohl es am 07.12. nachts nur
+3 gezählte Bewegungsweckungen gab. Der Bewegungssensor im Wake-on-Motion-Betrieb hat also auch ohne
+echte Bewegung viel gekostet – vermutlich durch Pegelwechsel am INT-Pin ohne WoM-Flag, die geweckt,
+aber nicht gezählt wurden (`Pegel ohne Flag` im Log). Bleibt die Bewegungserkennung aus, spielt das keine Rolle.
+
+Offen: Tagsüber (ca. 19 mA) liegt der Verbrauch über der Nacht, obwohl das Display nur kurz an war –
+teils Prozentanzeige (nicht linear), teils Aufnahmen/Abgleiche. Weitere Einsparung später (Phase 7).
+

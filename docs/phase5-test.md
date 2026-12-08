@@ -30,4 +30,7 @@ Auswertung: `docs/laufzeit.md` (Messung im Alltag).
 
 ## Ergebnisse
 
-(folgt)
+08.12.2026, Firmware 0.5.3, App 0.5.0, Privathandy: Test vom Nutzer im Alltag durchgeführt, keine
+Auffälligkeiten gemeldet. Stand am Rekorder danach: 12 Notizen, alle „fertig“ mit Text und Kategorie
+(2× Einkauf, 1× Idee, 9× Sonstiges), keine wartende Aufnahme, Audio jeweils nach dem Text gelöscht.
+Kein Hänger über 23 h.
