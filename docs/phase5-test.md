@@ -44,3 +44,4 @@ Kein Hänger über 23 h.
 | 10 | „Notiz: …“ und „Erinnere mich, …“ aufnehmen, abgleichen | Kategorien „Notiz“ (grau-blau) und „Erinnerung“ (türkis) in App und Rekorder, Stichwort aus dem Text entfernt | |
 | 11 | Bestehende „Sonstiges“-Notizen, die mit „Notiz“/„Erinnerung“ beginnen | Nach dem App-Start neu eingeordnet, beim nächsten Abgleich auch am Rekorder | |
 
+Ergebnis 09.12.2026 (Firmware 0.6.0, App 0.6.0): Tagesbaum und neue Stichwörter laut Nutzer in Ordnung (Schritte 8–11 ✓).
