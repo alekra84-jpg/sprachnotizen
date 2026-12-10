@@ -225,11 +225,10 @@ void ui_menu_build(void)
     snprintf(b, sizeof(b), "%s", st->show_both ? "Beide Profile" : settings_active_profile()->name);
     menu_row("Liste zeigt", b, MENU_FILTER);
     menu_row("Piepton bei Aufnahme", st->beep ? "an" : "aus", MENU_BEEP);
-    menu_row("Uhr bei Bewegung", st->clock_on_motion ? "an" : "aus", MENU_CLOCK);
+    snprintf(b, sizeof(b), "%u %%", st->brightness);
+    menu_row("Helligkeit", b, MENU_BRIGHT);
     snprintf(b, sizeof(b), "%u Sekunden", st->clock_secs);
-    menu_row("Uhr-Anzeigedauer", b, MENU_CLOCK_SECS);
-    static const char *SENS[] = { "niedrig", "mittel", "hoch" };
-    menu_row("Bewegungs-Empfindlichkeit", SENS[st->motion_sens], MENU_SENS);
+    menu_row("Uhr-Dauer (Taste 1)", b, MENU_CLOCK_SECS);
     menu_row("Bei Aufnahme automatisch abgleichen", st->auto_sync ? "an" : "aus", MENU_AUTOSYNC);
     snprintf(b, sizeof(b), "%d von 2", pairs_count());
     menu_row("Gekoppelte Handys", b, MENU_PAIRS);

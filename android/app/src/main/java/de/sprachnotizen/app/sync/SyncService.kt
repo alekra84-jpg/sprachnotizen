@@ -20,6 +20,8 @@ import de.sprachnotizen.app.whisper.WavFormatException
 import de.sprachnotizen.app.data.NotesDb
 import de.sprachnotizen.app.data.Prefs
 import de.sprachnotizen.app.usb.UsbTransport
+import de.sprachnotizen.app.ble.BleSetup
+import de.sprachnotizen.app.ble.BleTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,20 +70,26 @@ class SyncService : Service() {
         val db = NotesDb.get(this)
         val profile = prefs.profile ?: return finish("Bitte zuerst Profil wählen", true)
         val um = getSystemService(Context.USB_SERVICE) as UsbManager
-        val dev = UsbTransport.find(um) ?: return finish("Rekorder nicht per USB verbunden", true)
-        if (!um.hasPermission(dev)) return finish("USB-Berechtigung fehlt", true)
+        // USB hat Vorrang (schneller, lädt); sonst Bluetooth, wenn eingerichtet
+        val usbDev = UsbTransport.find(um)?.takeIf { um.hasPermission(it) }
+        val bleAddr = prefs.bleAddress
+        if (usbDev == null && (bleAddr == null || !BleSetup.canUse(this))) {
+            return finish(if (UsbTransport.find(um) != null) "USB-Berechtigung fehlt" else "Rekorder nicht per USB verbunden", true)
+        }
+        val viaBle = usbDev == null
         if (ModelStore.installed(this).isEmpty()) return finish(
             "Kein Whisper-Modell – Aufnahmen bleiben auf dem Rekorder. Modell in den Einstellungen (⚙) einrichten " +
                 "oder per USB vom PC nach Android/data/de.sprachnotizen.app/files/models kopieren.", true
         )
 
-        var t: UsbTransport? = null
+        var t: Transport? = null
         var formatErrors = 0
         try {
-            t = UsbTransport.open(um, dev)
+            t = if (!viaBle) UsbTransport.open(um, usbDev!!)
+            else BleTransport.open(this, bleAddr!!) { s -> update { it.copy(message = s) } }
             val id = SyncIdentity(prefs.deviceId, prefs.secret, profile, "${Build.MANUFACTURER} ${Build.MODEL}")
             val audioDir = File(filesDir, "inbox/$profile")
-            val r = SyncClient(t, id, audioDir).run(object : SyncListener {
+            val listener = object : SyncListener {
                 override fun status(text: String) = update { it.copy(message = text) }
                 override fun pairCode(code: Int?) = update { it.copy(pairCode = code) }
                 override fun progress(done: Int, total: Int) = update { it.copy(done = done, total = total) }
@@ -107,13 +115,30 @@ class SyncService : Service() {
                     update { it.copy(revision = it.revision + 1) }
                     return true
                 }
-            })
+            }
+            val client = SyncClient(t, id, audioDir)
+            var r = client.run(listener, bye = !viaBle)
+            Transcription.enqueue(this)
+            if (viaBle) {
+                // Bluetooth ist nur kurz an: angemeldet bleiben, bis die Texte fertig sind, und sie gleich zurückschicken
+                if (db.count(NoteStatus.WAITING, NoteStatus.WORKING) > 0) {
+                    update { it.copy(message = "Wandle in Text um – Texte gehen gleich zurück …") }
+                    val until = System.currentTimeMillis() + 5 * 60_000
+                    var nextPing = System.currentTimeMillis() + 60_000
+                    while (db.count(NoteStatus.WAITING, NoteStatus.WORKING) > 0 && System.currentTimeMillis() < until) {
+                        Thread.sleep(2000)
+                        if (System.currentTimeMillis() > nextPing) { client.keepAlive(); nextPing += 60_000 }
+                    }
+                    val r2 = runCatching { SyncClient(t, id, audioDir).run(listener) }.getOrNull()
+                    if (r2 != null) r = r.copy(textsSent = r.textsSent + r2.textsSent, updatesSent = r.updatesSent + r2.updatesSent)
+                } else client.bye()
+            }
             prefs.pairedRecorder = r.recorderSerial
             prefs.lastSync = System.currentTimeMillis()
             if (r.rejected > 0) Log.w(TAG, "Abgleich: ${r.rejected} Aufnahme(n) eines fremden Profils abgelehnt")
-            Transcription.enqueue(this)
             val waiting = db.count(NoteStatus.WAITING, NoteStatus.WORKING)
             val msg = buildString {
+                if (viaBle) append("Bluetooth: ")
                 append(if (r.transferred == 0) "Abgleich fertig, nichts Neues" else "✓ ${r.transferred} Notiz${if (r.transferred == 1) "" else "en"} übertragen")
                 if (waiting > 0) append(", $waiting in Umwandlung")
                 if (r.textsSent > 0) append(", ${r.textsSent} Text${if (r.textsSent == 1) "" else "e"} zurückgeschickt")
@@ -159,6 +184,13 @@ class SyncService : Service() {
             if (!um.hasPermission(dev) || SyncState.ui.value.running) return
             try { ctx.startForegroundService(Intent(ctx, SyncService::class.java)) }
             catch (e: Exception) { Log.w(TAG, "Abgleich nach Umwandlung nicht startbar: ${e.message}") }
+        }
+
+        /** Abgleich per Bluetooth (Rekorder wirbt gerade), z. B. aus RecorderPresenceService. */
+        fun startBle(ctx: Context) {
+            if (Prefs(ctx).bleAddress == null || SyncState.ui.value.running) return
+            try { ctx.startForegroundService(Intent(ctx, SyncService::class.java)) }
+            catch (e: Exception) { Log.w(TAG, "Bluetooth-Abgleich nicht startbar: ${e.message}") }
         }
 
         private const val TAG = "SyncService"

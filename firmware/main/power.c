@@ -3,6 +3,8 @@
 #include <time.h>
 #include <unistd.h>
 #include "esp_system.h"
+#include "esp_core_dump.h"
+#include <stdlib.h>
 #include "app.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -17,6 +19,8 @@
 static const char *TAG = "power";
 
 #define LOG_FILE        "/sdcard/power.csv"
+#define PMLOCK_FILE     "/sdcard/pmlocks.txt"
+#define HANG_FILE       "/sdcard/haenger.txt"
 #define LOG_INTERVAL_MS (15 * 60 * 1000)
 
 static esp_pm_lock_handle_t s_cpu_lock, s_nosleep_lock;
@@ -58,6 +62,8 @@ void power_keep_awake(wake_reason_t why, bool on)
 
 bool power_display_is_on(void) { return s_disp_on; }
 
+static int s_brightness = -1;   /* zuletzt ans Panel geschickt */
+
 void power_display(bool on, int brightness)
 {
     if (on && !s_disp_on) {
@@ -80,6 +86,7 @@ void power_display(bool on, int brightness)
         s_stat.display_on_since = esp_timer_get_time();
     } else if (!on && s_disp_on) {
         bsp_display_brightness_set(0);
+        s_brightness = 0;
         bsp_display_panel_sleep(true);
         bsp_touch_power(false);
         if (esp_lv_adapter_pause(1000) != ESP_OK) ESP_LOGW(TAG, "LVGL ließ sich nicht anhalten");
@@ -88,7 +95,12 @@ void power_display(bool on, int brightness)
         power_keep_awake(WAKE_DISPLAY, false);
         return;
     }
-    if (on) bsp_display_brightness_set(brightness);
+    /* Nur bei Änderung zum Panel schicken: Der Befehl läuft über dieselbe QSPI-Leitung wie das Bild
+     * (bisher 5x pro Sekunde, auch während LVGL zeichnete). */
+    if (on && brightness != s_brightness) {
+        bsp_display_brightness_set(brightness);
+        s_brightness = brightness;
+    }
 }
 
 /* ---------- Weck-Pins ---------- */
@@ -156,6 +168,27 @@ void power_log_now(const char *why)
     fclose(f);
 }
 
+/* Wie lange welche Sperre den Leichtschlaf verhindert hat (CONFIG_PM_PROFILING) */
+static void log_pm_locks(void)
+{
+#if CONFIG_PM_PROFILING
+    FILE *f = fopen(PMLOCK_FILE, "a");
+    if (!f) return;
+    fprintf(f, "--- %lld wach-Gruende 0x%02x\n", (long long)time(NULL), s_reasons);
+    esp_pm_dump_locks(f);
+    fclose(f);
+#endif
+}
+
+void power_note_problem(const char *what)
+{
+    FILE *f = fopen(HANG_FILE, "a");
+    if (!f) return;
+    fprintf(f, "%lld;%s;fw=%s\n", (long long)time(NULL), what, APP_VERSION);
+    fflush(f); fsync(fileno(f));
+    fclose(f);
+}
+
 void power_dump(void)
 {
     axp2101_status_t ps = {0};
@@ -173,7 +206,8 @@ void power_dump(void)
 
 static void print_file(const char *path);
 void power_print_log(void) { print_file(LOG_FILE); }
-void power_print_hangs(void) { print_file("/sdcard/haenger.txt"); }
+void power_print_hangs(void) { print_file(HANG_FILE); }
+void power_print_pmlocks(void) { print_file(PMLOCK_FILE); }
 
 static void print_file(const char *path)
 {
@@ -193,7 +227,6 @@ static void print_file(const char *path)
 
 /* ---------- Hänger-Wächter ---------- */
 
-#define HANG_FILE "/sdcard/haenger.txt"
 static volatile int64_t s_alive_us[ALIVE_COUNT];
 static volatile int s_alive_step[ALIVE_COUNT], s_alive_arg[ALIVE_COUNT];
 static const int64_t HANG_LIMIT_US[ALIVE_COUNT] = { 150 * 1000000LL, 60 * 1000000LL };
@@ -231,6 +264,30 @@ static void check_hang(void)
     }
 }
 
+/* Nach Absturz/Watchdog: Kurzfassung aus dem Core-Dump (Partition „coredump“) festhalten.
+ * Den vollständigen Dump liest man am PC: esptool read-flash 0xF10000 0x10000 + idf.py coredump-info. */
+static void log_crash_summary(void)
+{
+    esp_reset_reason_t r = esp_reset_reason();
+    if (r != ESP_RST_PANIC && r != ESP_RST_INT_WDT && r != ESP_RST_TASK_WDT && r != ESP_RST_WDT) return;
+    esp_core_dump_summary_t *sum = malloc(sizeof(*sum));
+    if (!sum) return;
+    FILE *f = fopen(HANG_FILE, "a");
+    if (f) {
+        if (esp_core_dump_get_summary(sum) == ESP_OK) {
+            fprintf(f, "%lld;absturz;aufgabe=%s;pc=0x%08lx;fw=%s\n  bt:", (long long)time(NULL), sum->exc_task,
+                    (unsigned long)sum->exc_pc, APP_VERSION);
+            for (int i = 0; i < (int)sum->exc_bt_info.depth && i < 16; i++) fprintf(f, " 0x%08lx", (unsigned long)sum->exc_bt_info.bt[i]);
+            fprintf(f, "\n");
+        } else {
+            fprintf(f, "%lld;absturz;kein Core-Dump;grund=%d;fw=%s\n", (long long)time(NULL), (int)r, APP_VERSION);
+        }
+        fflush(f); fsync(fileno(f));
+        fclose(f);
+    }
+    free(sum);
+}
+
 static const char *reset_name(void)
 {
     switch (esp_reset_reason()) {
@@ -251,13 +308,17 @@ static void log_task(void *arg)
 {
     vTaskDelay(pdMS_TO_TICKS(5000));
     power_log_now(reset_name());
+    log_crash_summary();
     int64_t next_log = esp_timer_get_time() + LOG_INTERVAL_MS * 1000LL;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(15000));
         check_hang();
         if (esp_timer_get_time() >= next_log) {
             next_log += LOG_INTERVAL_MS * 1000LL;
-            power_log_now("15min");
+            char why[24];
+            snprintf(why, sizeof(why), "15min w=%02x", s_reasons);   /* wer hält gerade wach */
+            power_log_now(why);
+            log_pm_locks();
         }
     }
 }

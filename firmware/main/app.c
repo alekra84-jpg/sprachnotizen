@@ -14,10 +14,10 @@
 #include "recorder.h"
 #include "audio.h"
 #include "axp2101.h"
-#include "motion.h"
 #include "pairs.h"
 #include "power.h"
 #include "usb_link.h"
+#include "ble_link.h"
 
 static const char *TAG = "app";
 
@@ -25,8 +25,6 @@ static const char *TAG = "app";
 #define DOUBLE_PRESS_MS      500
 #define TICK_MS              200
 #define IDLE_TICK_MS         60000
-#define BRIGHT_NORMAL        80
-#define BRIGHT_CLOCK         35
 #define BATTERY_CHECK_MS     15000
 #define BATTERY_SHUTDOWN_PCT 5
 
@@ -35,7 +33,7 @@ static const char *DISP_NAMES[] = { "aus", "Uhr", "an", "Aufnahme" };
 
 static QueueHandle_t s_q;
 static disp_t s_disp = DISP_ON;
-static int64_t s_clock_until_ms, s_last_pwr_ms, s_last_batt_ms;
+static int64_t s_clock_until_ms, s_last_boot_ms, s_last_batt_ms;
 static int s_last_minute = -1;
 
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
@@ -71,18 +69,23 @@ static void set_disp(disp_t d)
     switch (d) {
     case DISP_OFF:
         if (indev) lv_indev_enable(indev, false);   /* Touch nur bei eingeschaltetem Display */
-        motion_set_enabled(settings_get()->clock_on_motion);
         break;
     case DISP_CLOCK:
         if (indev) lv_indev_enable(indev, true);
         break;
     default:
         if (indev) lv_indev_enable(indev, true);
-        motion_set_enabled(false);
         break;
     }
     lv_display_trigger_activity(NULL);
     s_disp = d;
+}
+
+/* Standby-Uhr etwas dunkler als die Liste (vorher 35 % zu 80 %) */
+static int clock_brightness(void)
+{
+    int b = settings_get()->brightness * 45 / 100;
+    return b < 10 ? 10 : b;
 }
 
 static void wake_to_list(void)
@@ -100,8 +103,12 @@ static void beep(uint16_t f, uint16_t ms)
 static void start_sync(void)
 {
     beep(1400, 60);
-    ui_toast("Zum Abgleichen per USB-C mit dem Handy verbinden (Bluetooth folgt in Phase 6)", 3500);
-    ESP_LOGI(TAG, "T3: ABGLEICH angefordert (Bluetooth folgt in Phase 6)");
+    if (usb_link_connected()) {
+        ui_toast("Abgleich l\xC3\xA4uft per USB", 2500);
+        return;
+    }
+    ESP_LOGI(TAG, "T6: ABGLEICH per Bluetooth angefordert");
+    ble_link_request();
 }
 
 /* ---------- Ereignisse ---------- */
@@ -112,11 +119,9 @@ static void on_menu_item(menu_item_t item)
     switch (item) {
     case MENU_FILTER:     st->show_both = !st->show_both; break;
     case MENU_BEEP:       st->beep = !st->beep; break;
-    case MENU_CLOCK:      st->clock_on_motion = !st->clock_on_motion;
-                          motion_set_active(st->clock_on_motion); break;
+    case MENU_BRIGHT:     st->brightness = st->brightness >= 100 ? 20 : st->brightness >= 75 ? 100 : st->brightness >= 50 ? 75 : 50;
+                          break;   /* apply_display() übernimmt sie nach dem Freigeben der LVGL-Sperre */
     case MENU_CLOCK_SECS: st->clock_secs = st->clock_secs >= 15 ? 5 : (st->clock_secs < 8 ? 8 : st->clock_secs + 2); break;
-    case MENU_SENS:       st->motion_sens = (motion_sens_t)((st->motion_sens + 1) % 3);
-                          motion_set_sensitivity(st->motion_sens); break;
     case MENU_AUTOSYNC:   st->auto_sync = !st->auto_sync; break;
     case MENU_PAIRS:      ui_show_pairs(); return;
     default: return;
@@ -153,15 +158,9 @@ static void handle(const app_event_t *ev)
         break;
 
     case EV_PWR_SHORT: {
-        int64_t t = now_ms();
-        bool dbl = (t - s_last_pwr_ms) < DOUBLE_PRESS_MS;
-        s_last_pwr_ms = dbl ? 0 : t;
+        /* Abgleich per Doppeldruck liegt ab 0.7.0 auf Taste 1 (BOOT) */
         if (s_disp == DISP_REC) break;
-        if (dbl) {
-            /* Doppelt: erster Druck hat evtl. ausgeschaltet -> wieder an und abgleichen */
-            wake_to_list();
-            start_sync();
-        } else if (s_disp == DISP_ON) {
+        if (s_disp == DISP_ON) {
             set_disp(DISP_OFF);
         } else {
             wake_to_list();
@@ -169,9 +168,16 @@ static void handle(const app_event_t *ev)
         break;
     }
 
-    case EV_KEY_BOOT:
-        /* Uhr wie beim Anheben, unabhängig von der Bewegungserkennung; nochmal drücken = aus */
-        if (s_disp == DISP_OFF) {
+    case EV_KEY_BOOT: {
+        /* Einmal: Uhr an/aus. Doppelt: Abgleich (Bluetooth 2 min an bzw. USB) */
+        int64_t t = now_ms();
+        bool dbl = (t - s_last_boot_ms) < DOUBLE_PRESS_MS;
+        s_last_boot_ms = dbl ? 0 : t;
+        if (s_disp == DISP_REC) break;
+        if (dbl) {
+            wake_to_list();
+            start_sync();
+        } else if (s_disp == DISP_OFF) {
             ui_show_clock();
             set_disp(DISP_CLOCK);
             s_clock_until_ms = now_ms() + st->clock_secs * 1000;
@@ -179,14 +185,7 @@ static void handle(const app_event_t *ev)
             set_disp(DISP_OFF);
         }
         break;
-
-    case EV_LIFT:
-        if (s_disp == DISP_OFF && st->clock_on_motion) {
-            ui_show_clock();
-            set_disp(DISP_CLOCK);
-            s_clock_until_ms = now_ms() + st->clock_secs * 1000;
-        }
-        break;
+    }
 
     case EV_UI_TOGGLE_DAY:
         if (ui_current() == UI_LIST) ui_list_toggle_day(ev->arg);
@@ -275,10 +274,20 @@ static void handle(const app_event_t *ev)
 
     case EV_SYNC_STATE:
         if (ev->arg == SYNC_UI_CONNECTED) {
+            if (ble_link_dark()) break;
             if (s_disp != DISP_REC) wake_to_list();
-            ui_sync_banner("Abgleich â¦");
+            ui_sync_banner("Abgleich \xE2\x80\xA6");
         } else if (ev->arg == SYNC_UI_DISCONNECTED) {
+            ui_sync_banner(ble_link_active() ? "Bluetooth an \xE2\x80\x93 warte auf Handy \xE2\x80\xA6" : NULL);
+        } else if (ev->arg == SYNC_UI_BLE_ON) {
+            if (ble_link_dark()) break;
+            if (s_disp != DISP_REC) wake_to_list();
+            ui_sync_banner("Bluetooth an \xE2\x80\x93 warte auf Handy \xE2\x80\xA6");
+            ui_toast("Bluetooth 2 min an. Handy mit Bluetooth in der N\xC3\xA4he?", 3000);
+        } else if (ev->arg == SYNC_UI_BLE_OFF) {
             ui_sync_banner(NULL);
+        } else if (ev->arg == SYNC_UI_BLE_BUSY) {
+            ui_toast("Abgleich l\xC3\xA4uft per USB", 2500);
         } else if (ev->arg == SYNC_UI_AUTH_FAILED) {
             if (s_disp != DISP_REC) wake_to_list();
             ui_toast("Unbekanntes Handy abgewiesen", 3000);
@@ -287,7 +296,7 @@ static void handle(const app_event_t *ev)
 
     case EV_SYNC_PROGRESS: {
         char b[48];
-        snprintf(b, sizeof(b), "Abgleich â¦ %d/%d", (int)ev->arg, (int)ev->arg2);
+        snprintf(b, sizeof(b), "Abgleich \xE2\x80\xA6 %d/%d", (int)ev->arg, (int)ev->arg2);
         ui_sync_banner(b);
         lv_display_trigger_activity(NULL);
         break;
@@ -296,8 +305,8 @@ static void handle(const app_event_t *ev)
     case EV_SYNC_DONE: {
         ui_sync_banner(NULL);
         char b[64];
-        if (ev->arg > 0) snprintf(b, sizeof(b), "â %d Aufnahme%s Ã¼" "bertragen", (int)ev->arg, ev->arg == 1 ? "" : "n");
-        else snprintf(b, sizeof(b), "â Abgleich fertig, nichts Neues");
+        if (ev->arg > 0) snprintf(b, sizeof(b), "✓ %d Aufnahme%s \xC3\xBC" "bertragen", (int)ev->arg, ev->arg == 1 ? "" : "n");
+        else snprintf(b, sizeof(b), "✓ Abgleich fertig, nichts Neues");
         if (s_disp != DISP_REC) {
             if (ui_current() == UI_LIST) ui_show_list();
             ui_toast(b, 3500);
@@ -397,8 +406,8 @@ static void apply_display(void)
 {
     switch (s_disp) {
     case DISP_OFF:   power_display(false, 0); break;
-    case DISP_CLOCK: power_display(true, BRIGHT_CLOCK); break;
-    default:         power_display(true, BRIGHT_NORMAL); break;
+    case DISP_CLOCK: power_display(true, clock_brightness()); break;
+    default:         power_display(true, settings_get()->brightness); break;
     }
 }
 

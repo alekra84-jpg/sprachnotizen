@@ -26,11 +26,11 @@
 #include "notes_store.h"
 #include "recorder.h"
 #include "input.h"
-#include "motion.h"
 #include "app.h"
 #include "pairs.h"
 #include "usb_link.h"
 #include "power.h"
+#include "ble_link.h"
 #include "tusb.h"
 #include "ui/ui.h"
 
@@ -53,10 +53,12 @@ static void console_task(void *arg)
             ESP_LOGI(TAG, "T2: Zeit gesetzt auf %lld", t);
         } else if (strncmp(line, "status", 6) == 0) {
             const settings_t *st = settings_get();
-            ESP_LOGI(TAG, "T2: STATUS profil=%u notizen=%u wartend=%u ungelesen=%u beide=%d piep=%d uhr=%d/%us empf=%d",
+            ESP_LOGI(TAG, "T2: STATUS profil=%u notizen=%u wartend=%u ungelesen=%u beide=%d piep=%d hell=%d%% uhr=%us empf=%d",
                      st->active_profile, (unsigned)notes_count(), (unsigned)notes_pending_count(-1),
-                     (unsigned)notes_unread_count(-1), st->show_both, st->beep, st->clock_on_motion,
+                     (unsigned)notes_unread_count(-1), st->show_both, st->beep, st->brightness,
                      st->clock_secs, st->motion_sens);
+        } else if (strncmp(line, "pmlocks", 7) == 0) {
+            power_print_pmlocks();
         } else if (strncmp(line, "haenger", 7) == 0) {
             power_print_hangs();
         } else if (strncmp(line, "powercsv", 8) == 0) {
@@ -64,6 +66,10 @@ static void console_task(void *arg)
         } else if (strncmp(line, "power", 5) == 0) {
             power_dump();
             power_log_now("befehl");
+        } else if (strncmp(line, "blelog", 6) == 0) {
+            ble_link_print_log();
+        } else if (strncmp(line, "bletest", 7) == 0) {
+            ble_link_test(strstr(line, "dunkel") != NULL);   /* „bletest dunkel“: Display bleibt aus */
         } else if (strncmp(line, "pmu", 3) == 0) {
             axp2101_dump();
         } else if (strncmp(line, "gain ", 5) == 0) {
@@ -106,7 +112,7 @@ void app_main(void)
 
     lv_display_t *disp = bsp_display_start();
     if (!disp) ESP_LOGE(TAG, "Display-Start fehlgeschlagen");
-    bsp_display_brightness_set(80);
+    bsp_display_brightness_set(settings_get()->brightness);
 
     ui_lock(-1);
     ui_init();
@@ -115,8 +121,10 @@ void app_main(void)
     ui_unlock();
 
     app_start();
+    if (ble_link_init() != ESP_OK) ESP_LOGE(TAG, "Bluetooth-Abgleich nicht verf\xC3\xBC" "gbar");
     input_start();
-    if (ok_imu) motion_start(settings_get()->clock_on_motion);
+    /* Bewegungssensor wird nicht gebraucht (Uhr per Taste 1): dauerhaft abschalten */
+    if (ok_imu) qmi8658_power_down();
     xTaskCreate(console_task, "console", 4096, NULL, 3, NULL);
 
     ESP_LOGI(TAG, "T3: BEREIT %s pmu=%d rtc=%d imu=%d sd=%d audio=%d usb=%s notizen=%u handys=%d",

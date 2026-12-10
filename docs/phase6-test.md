@@ -1,0 +1,50 @@
+# Phase 6 – Abgleich per Bluetooth (Firmware 0.7.0, App 0.7.0)
+
+Voraussetzung: Rekorder mit 0.7.0, App 0.7.0, Handy bereits **per USB gekoppelt** (Profil), Whisper-Modell vorhanden,
+Bluetooth am Handy an. Android 12 oder neuer.
+
+## Einrichten (einmalig, ca. 2 min)
+
+| # | Schritt | Erwartung | Ergebnis |
+|---|---|---|---|
+| 1 | Rekorder ohne Kabel: Taste 1 (BOOT) doppelt drücken | Toast „Bluetooth 2 min an …“, Banner „Bluetooth an – warte auf Handy …“ | |
+| 2 | App → ⚙ → „Rekorder per Bluetooth einrichten …“ | Berechtigung „Geräte in der Nähe“ erlauben; System-Dialog zeigt „Sprachnotizen“ | |
+| 3 | Rekorder auswählen | Android fragt einmal nach Bluetooth-Kopplung → bestätigen; Toast „Bluetooth eingerichtet …“ | |
+| 4 | 2 min warten, nichts tun | Banner am Rekorder verschwindet (Bluetooth ganz aus) | |
+
+## Abgleich ohne Kabel
+
+| # | Schritt | Erwartung | Ergebnis |
+|---|---|---|---|
+| 5 | Notiz (ca. 20 s) aufnehmen, App geschlossen, Handy gesperrt; am Rekorder Taste 1 doppelt | Nach wenigen Sekunden „Abgleich …“ am Rekorder; Audio in ca. 10 s übertragen | ✓ 10.12. (am Kabel per `bletest`): 3 Notizen, 11 s Audio in ca. 12 s |
+| 6 | Weiter warten | App wandelt um, Text kommt in derselben Verbindung zurück; Rekorder zeigt „✓ …“, Bluetooth geht aus | ✓ 10.12.: 3 Texte nach ca. 26 s zurück, Bluetooth 5 s nach Trennen aus |
+| 7 | In der App einen Text ändern, am Rekorder Taste 1 doppelt | „1 Änderung übertragen“, ohne die App zu öffnen | |
+| 8 | Während des Abgleichs Kabel anstecken | USB hat Vorrang, nichts doppelt/verloren | |
+| 9 | Zweites, nur per Bluetooth bekanntes Handy versucht zu koppeln | Abgewiesen: „Neues Handy bitte einmal per USB-Kabel koppeln“ | (optional) |
+
+Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, „verschlüsselt“, „Bluetooth aus“.
+
+## Akku / Diagnose (Alltag)
+
+- `python release/serial_log.py --send powercsv -t 15` – Anlass zeigt jetzt `15min w=XX` (wer wach hält:
+  1 Display, 2 Aufnahme, 4 USB, 8 Bluetooth). Liegt der Rekorder und steht dort nicht `w=00`, ist das der Fehler.
+- `--send pmlocks -t 10` – Statistik der Schlafsperren alle 15 min.
+- `--send haenger -t 5` – Hänger, Abstürze (mit Aufrufkette), USB-Selbstneustart.
+
+## Außerdem in 0.7.0
+
+| # | Schritt | Erwartung | Ergebnis |
+|---|---|---|---|
+| 10 | Menü → „Helligkeit“ mehrfach antippen | 20 → 50 → 75 → 100 %, Display ändert sich sofort; bleibt nach Neustart erhalten | |
+| 11 | Taste 1 (BOOT) bei dunklem Display | Uhr, etwas dunkler als die Liste | |
+| 12 | Menü | Keine Einträge zur Bewegung mehr („Uhr bei Bewegung“, „Bewegungs-Empfindlichkeit“) | |
+
+## Befunde beim ersten Test (10.12.)
+
+- Weißes/teilweise gezeichnetes Bild bei Bluetooth an: Display-Übertragung brauchte 48 KB internen Speicher am
+  Stück (ESP_ERR_NO_MEM). Behoben: Display-Puffer 2 × 15 KB fest beim Start, Log-/Empfangspuffer im PSRAM.
+- Verbindung brach beim Verschlüsseln ab („HCI wait for ack returned 19“, ogf 0x08 ocf 0x22): eigenes
+  „LE Set Data Length“ direkt nach dem Verbinden. Entfernt – Android handelt Paketlänge/PHY selbst aus.
+- Helligkeit wird nur noch bei Änderung ans Panel geschickt (vorher 5× pro Sekunde über die Bildleitung).
+- Übertragung ca. 1 s je Sekunde Audio (Ziel war ca. 0,5 s) – ggf. später verbessern.
+- Diagnose: `bletest` (Bluetooth auch am Kabel), `blelog` (Mitschnitt `/sdcard/ble.txt`).

@@ -15,6 +15,9 @@
 #include "core/sync_proto.h"
 #include "core/sync_session.h"
 #include "sync_device.h"
+#include "ble_link.h"
+#include "recorder.h"
+#include "esp_system.h"
 #include "app.h"
 #include "power.h"
 #include "axp2101.h"
@@ -108,6 +111,7 @@ static void vendor_task(void *arg)
      * (Rechner/Handy meldet „Gerät nicht erkannt“, half bisher nur ein Neustart). Deshalb: sobald
      * VBUS da ist, wach bleiben und die Anmeldung neu anstoßen, bis der Host verbunden ist. */
     bool vbus_prev = false, awake = false;
+    bool lost_mid_sync = false;         /* Verbindung brach während eines angemeldeten Abgleichs ab */
     int64_t vbus_since = 0, last_retry = 0;
     int retries = 0;
 
@@ -115,9 +119,10 @@ static void vendor_task(void *arg)
         bool mounted = tud_mounted() && !tud_suspended();
         if (mounted != mounted_prev) {
             ESP_LOGI(TAG, "T3: USB %s", mounted ? "verbunden" : "getrennt");
-            if (!mounted) session_reset("USB getrennt");
+            if (!mounted) { lost_mid_sync = s_sess.authed; session_reset("USB getrennt"); }
             s_connected = mounted;
             mounted_prev = mounted;
+            if (mounted) lost_mid_sync = false;
             if (mounted) app_post(EV_SYNC_STATE, SYNC_UI_USB_ATTACHED);
         }
         if (!mounted) {
@@ -129,6 +134,7 @@ static void vendor_task(void *arg)
                 vbus_prev = vbus;
                 vbus_since = last_retry = now;
                 retries = 0;
+                lost_mid_sync = false;
                 if (vbus) {
                     power_keep_awake(WAKE_USB, true);   /* erst wach, dann neu anmelden */
                     awake = true;
@@ -142,6 +148,16 @@ static void vendor_task(void *arg)
                 tud_disconnect();
                 vTaskDelay(pdMS_TO_TICKS(100));
                 tud_connect();
+            }
+            /* Abbruch mitten im Abgleich (10.12.): Kabel steckt, die Verbindung riss während eines
+             * angemeldeten Abgleichs ab und kommt trotz Neuanmeldung nicht zurück. Half bisher nur ein
+             * Neustart – das macht der Rekorder jetzt selbst. Nicht bei bloßem Ruhezustand des Busses
+             * (Handy-Display aus: tud_mounted() bleibt wahr) und nie während einer Aufnahme. */
+            if (vbus && lost_mid_sync && !tud_mounted() && now - vbus_since >= VBUS_AWAKE_US && !recorder_active()) {
+                ESP_LOGE(TAG, "T3: USB kommt nicht zur\xC3\xBC" "ck \xE2\x80\x93 Neustart");
+                power_note_problem("usb_kommt_nicht_zurueck_neustart");
+                vTaskDelay(pdMS_TO_TICKS(200));
+                esp_restart();
             }
             bool want = vbus && now - vbus_since < VBUS_AWAKE_US;
             if (want != awake) { power_keep_awake(WAKE_USB, want); awake = want; }
@@ -168,7 +184,9 @@ static void vendor_task(void *arg)
             sp_frame_t f;
             sp_result_t r = sp_parser_feed(&s_parser, chunk + pos, n - pos, &used, &f);
             pos += used;
-            if (r == SP_FRAME) sync_session_handle(&s_sess, &f);
+            if (r == SP_FRAME && ble_link_busy())
+                sync_session_send_error(&s_sess, f.seq, f.type, "busy", "Abgleich l\xC3\xA4uft gerade per Bluetooth");
+            else if (r == SP_FRAME) sync_session_handle(&s_sess, &f);
             else if (r == SP_BAD_CRC) sync_session_send_error(&s_sess, 0, 0, "bad_frame", "CRC-Fehler");
             else if (r == SP_TOO_LONG) sync_session_send_error(&s_sess, 0, 0, "bad_frame", "Rahmen zu lang");
             else break;   /* SP_NEED_MORE */

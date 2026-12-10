@@ -66,6 +66,8 @@ typedef struct {
     bool         (*send)(void *ctx, const uint8_t *data, size_t len);
     const char   *fw_version;
     const char   *serial;
+    /* Bluetooth: Koppeln nur per USB (das Geheimnis soll nicht über Funk gehen) */
+    bool          pairing_disabled;
 } sync_ops_t;
 
 typedef struct {

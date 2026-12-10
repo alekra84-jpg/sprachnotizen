@@ -73,7 +73,8 @@ class SyncClient(
         val updatesSent: Int = 0, val deletionsSent: Int = 0, val deletedHere: Int = 0,
     )
 
-    fun run(l: SyncListener): Result {
+    /** [bye] = false: Verbindung bleibt angemeldet offen (Bluetooth: Texte gleich im Anschluss zurück) */
+    fun run(l: SyncListener, bye: Boolean = true): Result {
         l.status("Verbinde mit Rekorder …")
         val hello = json(Proto.HELLO, JSONObject().put("proto", Proto.VERSION).put("app", "android").put("device_id", id.deviceId))
         if (hello.optString("device") != "Sprachnotizen Rekorder") throw ProtoException("wrong_device", "Unbekanntes Gerät")
@@ -118,7 +119,7 @@ class SyncClient(
             done++
             l.progress(done, notes.size)
         }
-        runCatching { json(Proto.BYE, JSONObject()) }
+        if (bye) bye()
         l.status(if (done == 0) "Abgleich fertig, nichts Neues" else "✓ $done Aufnahme${if (done == 1) "" else "n"} übertragen")
         return Result(done, serial, fw, rejected, sent, updates, deletionsSent, deletedHere)
     }
@@ -163,6 +164,11 @@ class SyncClient(
         }
         return ids.length()
     }
+
+    fun bye() { runCatching { json(Proto.BYE, JSONObject()) } }
+
+    /** Hält eine wartende Sitzung wach (der Rekorder trennt nach 150 s ohne Daten). */
+    fun keepAlive() { json(Proto.SET_TIME, JSONObject().put("unix", now())) }
 
     private fun pair(l: SyncListener) {
         l.status("Neues Handy: Kopplung am Rekorder bestätigen")

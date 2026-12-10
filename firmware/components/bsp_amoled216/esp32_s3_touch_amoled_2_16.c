@@ -514,8 +514,11 @@ static lv_display_t *bsp_display_lcd_init(const bsp_display_cfg_t *cfg)
             .rotation = cfg->rotation,
             .hor_res = BSP_LCD_H_RES,
             .ver_res = BSP_LCD_V_RES,
-            .buffer_height = 50,
-            .use_psram = true,
+            /* Kleine Puffer fest im internen DMA-Speicher (2 x 15 KB, beim Start reserviert).
+             * Vorher 50 Zeilen im PSRAM: jede Übertragung brauchte 48 KB internen Zwischenspeicher am
+             * Stück – mit Bluetooth an nicht mehr frei, das Bild blieb weiß (ESP_ERR_NO_MEM, 10.12.). */
+            .buffer_height = 16,
+            .use_psram = false,
             .enable_ppa_accel = false,
             .require_double_buffer = true,
         },

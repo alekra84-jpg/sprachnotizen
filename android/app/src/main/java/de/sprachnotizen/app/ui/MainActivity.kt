@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.bluetooth.BluetoothManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.media.MediaPlayer
@@ -14,6 +15,10 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import de.sprachnotizen.app.ble.BleSetup
+import de.sprachnotizen.app.ble.BleTransport
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,6 +77,43 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ---------------- Bluetooth-Abgleich einrichten (Phase 6) ----------------
+    private var bleAddress by mutableStateOf<String?>(null)
+    private var bleBusy by mutableStateOf<String?>(null)
+
+    private val blePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) setupBle() else Toast.makeText(this, "Ohne Bluetooth-Berechtigung geht nur USB", Toast.LENGTH_LONG).show()
+    }
+
+    private val bleChooser = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        val addr = if (res.resultCode == RESULT_OK) BleSetup.addressFromResult(res.data) else null
+        if (addr == null) { bleBusy = null; return@registerForActivityResult }
+        BleSetup.remember(this, addr)
+        bleAddress = addr
+        // Einmalig auf Bluetooth-Ebene koppeln (verschlüsselt), solange der Rekorder noch wirbt
+        bleBusy = "Kopple per Bluetooth …"
+        Thread {
+            val err = runCatching {
+                val dev = getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice(addr)
+                BleTransport.bond(this, dev)
+            }.exceptionOrNull()
+            runOnUiThread {
+                bleBusy = null
+                Toast.makeText(this, err?.message ?: "Bluetooth eingerichtet – ab jetzt reicht am Rekorder Taste 1 doppelt", Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    private fun setupBle() {
+        if (!BleSetup.supported(this)) { Toast.makeText(this, "Bluetooth-Abgleich braucht Android 12 oder neuer", Toast.LENGTH_LONG).show(); return }
+        if (!BleSetup.hasPermission(this)) { blePermission.launch(Manifest.permission.BLUETOOTH_CONNECT); return }
+        if (!BleSetup.bluetoothOn(this)) { Toast.makeText(this, "Bitte Bluetooth einschalten", Toast.LENGTH_LONG).show(); return }
+        bleBusy = "Suche Rekorder …"
+        BleSetup.associate(this,
+            launch = { s -> bleChooser.launch(IntentSenderRequest.Builder(s).build()) },
+            fail = { msg -> runOnUiThread { bleBusy = null; Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
@@ -79,6 +121,8 @@ class MainActivity : ComponentActivity() {
         de.sprachnotizen.app.whisper.ModelStore.dir(this)   // Modellordner anlegen (Weg B: per USB hineinkopieren)
         Transcription.resumeIfNeeded(this)                  // nach Neustart/Absturz weiter umwandeln
         ContextCompat.registerReceiver(this, permReceiver, IntentFilter(ACTION_USB_PERMISSION), ContextCompat.RECEIVER_NOT_EXPORTED)
+        bleAddress = prefs.bleAddress
+        BleSetup.ensureObserving(this)
         setContent { App() }
         handleUsbIntent(intent)
     }
@@ -103,7 +147,11 @@ class MainActivity : ComponentActivity() {
         val um = getSystemService(Context.USB_SERVICE) as UsbManager
         val dev: UsbDevice? = UsbTransport.find(um)
         if (dev == null) {
-            if (!auto) Toast.makeText(this, "Rekorder per USB-C anstecken (Bluetooth folgt in Phase 6)", Toast.LENGTH_LONG).show()
+            if (auto) return
+            if (BleSetup.canUse(this)) { startSync(); return }   // Rekorder muss gerade werben (Taste 1 doppelt)
+            val hint = if (prefs.bleAddress != null) "Bluetooth einschalten oder Rekorder per USB-C anstecken"
+                else "Rekorder per USB-C anstecken oder in den Einstellungen Bluetooth einrichten"
+            Toast.makeText(this, hint, Toast.LENGTH_LONG).show()
             return
         }
         if (um.hasPermission(dev)) { startSync(); return }
@@ -365,6 +413,8 @@ class MainActivity : ComponentActivity() {
                 OutlinedButton(onClick = { confirm = true }) { Text("Auf „$otherName“ umstellen …", color = accent) }
             }
             Spacer(Modifier.height(16.dp))
+            BleSection(accent)
+            Spacer(Modifier.height(16.dp))
             ModelSection(accent)
         }
 
@@ -499,6 +549,40 @@ class MainActivity : ComponentActivity() {
                 dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Abbrechen") } }
             )
         }
+    }
+
+    /** Bluetooth-Abgleich: einrichten / entfernen. Koppeln (Geheimnis) bleibt USB. */
+    @Composable
+    private fun BleSection(accent: Color) {
+        var confirm by remember { mutableStateOf(false) }
+        Section("Abgleich per Bluetooth") {
+            val addr = bleAddress
+            if (addr == null) {
+                Text(
+                    "Einmal einrichten: Handy vorher per USB gekoppelt, dann am Rekorder Taste 1 doppelt drücken " +
+                        "(oder „⟳ Abgleichen“) und hier tippen. Danach gleicht das Handy im Hintergrund ab, " +
+                        "sobald am Rekorder Taste 1 doppelt gedrückt wird.", color = DIM, fontSize = 15.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = { setupBle() }, enabled = bleBusy == null) {
+                    Text(bleBusy ?: "Rekorder per Bluetooth einrichten …", color = accent)
+                }
+            } else {
+                Text("Eingerichtet ($addr)", color = Color.White, fontSize = 16.sp)
+                Text("Am Rekorder Taste 1 (BOOT) doppelt drücken – das Handy gleicht dann selbst ab (Bluetooth an, in der Nähe).",
+                    color = DIM, fontSize = 15.sp)
+                bleBusy?.let { Text(it, color = DIM, fontSize = 15.sp) }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = { confirm = true }) { Text("Bluetooth-Abgleich entfernen …", color = accent) }
+            }
+        }
+        if (confirm) AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Bluetooth-Abgleich entfernen?") },
+            text = { Text("Abgleich geht dann nur noch per USB. Die Kopplung am Rekorder bleibt.", color = DIM) },
+            confirmButton = { TextButton(onClick = { confirm = false; BleSetup.forget(this); bleAddress = null }) { Text("Entfernen") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Abbrechen") } }
+        )
     }
 
     @Composable

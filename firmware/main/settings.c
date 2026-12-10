@@ -23,7 +23,7 @@ static void defaults(settings_t *s)
     s->active_profile = s->profiles[0].id;
     s->show_both = false;
     s->beep = true;
-    s->clock_on_motion = false;     /* aus: Tragen weckt sonst 500–700× pro Stunde (Messung 07.12.) */
+    s->brightness = 75;
     s->clock_secs = 8;
     s->motion_sens = MOTION_SENS_MID;
     s->auto_sync = true;
@@ -50,6 +50,8 @@ esp_err_t settings_init(void)
             s_set = st.s;
             if (!settings_profile(s_set.active_profile)) s_set.active_profile = s_set.profiles[0].id;
             if (s_set.clock_secs < 5 || s_set.clock_secs > 15) s_set.clock_secs = 8;
+            if (s_set.brightness != 20 && s_set.brightness != 50 && s_set.brightness != 75 && s_set.brightness != 100)
+                s_set.brightness = 75;   /* Stand vor 0.7.0 (dort lag hier „Uhr bei Bewegung“) */
             ESP_LOGI(TAG, "Einstellungen geladen, aktives Profil %u", s_set.active_profile);
         } else {
             ESP_LOGI(TAG, "Keine gültigen Einstellungen, Standardwerte");

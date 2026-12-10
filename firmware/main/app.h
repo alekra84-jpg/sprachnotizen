@@ -16,8 +16,6 @@ typedef enum {
     /* Tasten */
     EV_PWR_SHORT,
     EV_KEY_BOOT,            /* Taste 1 (BOOT): Uhr zeigen */
-    /* Bewegung (aus motion.c) */
-    EV_LIFT,
     /* Oberfläche (aus den LVGL-Callbacks) */
     EV_UI_OPEN_PICKER,
     EV_UI_SELECT_PROFILE,   /* arg: Profil-id, -1 = abbrechen */
@@ -41,13 +39,14 @@ typedef enum {
 } app_ev_type_t;
 
 typedef enum {
-    SYNC_UI_USB_ATTACHED = 1, SYNC_UI_CONNECTED, SYNC_UI_DISCONNECTED, SYNC_UI_AUTH_FAILED
+    SYNC_UI_USB_ATTACHED = 1, SYNC_UI_CONNECTED, SYNC_UI_DISCONNECTED, SYNC_UI_AUTH_FAILED,
+    SYNC_UI_BLE_ON, SYNC_UI_BLE_OFF, SYNC_UI_BLE_BUSY
 } sync_ui_state_t;
 
 typedef enum { REC_ERR_NO_SD = 1, REC_ERR_WRITE = 2 } rec_err_t;
 
 typedef enum {
-    MENU_FILTER = 0, MENU_BEEP, MENU_CLOCK, MENU_CLOCK_SECS, MENU_SENS, MENU_AUTOSYNC, MENU_PAIRS, MENU_COUNT
+    MENU_FILTER = 0, MENU_BEEP, MENU_BRIGHT, MENU_CLOCK_SECS, MENU_AUTOSYNC, MENU_PAIRS, MENU_COUNT
 } menu_item_t;
 
 typedef struct {
@@ -63,4 +62,4 @@ void app_post2(app_ev_type_t type, int32_t arg, int32_t arg2);
 void app_post_id(app_ev_type_t type, const char *id);
 
 /* Firmware-Version für Menü und HELLO (Phase 3) */
-#define APP_VERSION "0.6.0"
+#define APP_VERSION "0.7.0"

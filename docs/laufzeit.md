@@ -156,3 +156,26 @@ aber nicht gezählt wurden (`Pegel ohne Flag` im Log). Bleibt die Bewegungserken
 Offen: Tagsüber (ca. 19 mA) liegt der Verbrauch über der Nacht, obwohl das Display nur kurz an war –
 teils Prozentanzeige (nicht linear), teils Aufnahmen/Abgleiche. Weitere Einsparung später (Phase 7).
 
+
+## Messung 5 – 09.12.2026, Firmware 0.6.0, liegt ungenutzt
+
+Rohdaten: `docs/messungen/power_2026-12-10.csv`. Laut Nutzer: 08.12. ca. 12 Uhr 95 %, 09.12. ca. 10 Uhr 7 %, ohne Nutzung.
+
+| Abschnitt | Dauer | Akku | Display an | Weckungen | mittlerer Strom |
+|---|---|---|---|---|---|
+| 09.12. 00:22 (Start nach USB) – 12:37, liegt | 12,3 h | 92 → 8 % (4028 → 3497 mV) | 0 s | Taste 0, PMU 0 | **ca. 60–65 mA** |
+| 13:41 (Neustart nach **Absturz**) – 19:26 | 5,7 h | 28 → 5 % | ca. 40 s | wenige | ca. 35 mA |
+| 20:10 – 23:55, liegt | 3,8 h | 67 → 67 % (3913 → 3864 mV) | 0 s | 0 | **ca. 8–10 mA** (normal) |
+
+Befund: Nach dem Start um 00:22 hat der Rekorder 12 Stunden lang **gar nicht mehr geschlafen**
+(Verbrauch wie dauerhaft wach, keine Weckungen, Display aus). Danach – gleiche Firmware, gleiche
+Lage – wieder normal. Es hängt also eine Schlafsperre fest, nicht ein Sensor. Die bisherige
+Protokollierung zeigt nicht, welche. Dazu ein Absturz um ca. 13:41 (kein Hänger: `haenger.txt` leer).
+
+Maßnahmen in 0.7.0:
+- `power.csv`: im Anlass steht jetzt, wer wach hält (`15min w=XX`, Bits: 1 Display, 2 Aufnahme, 4 USB, 8 Bluetooth).
+- `/sdcard/pmlocks.txt` (Befehl `pmlocks`): alle 15 min die Statistik aller Schlafsperren (`CONFIG_PM_PROFILING`).
+- Absturz: Core-Dump in eigener Flash-Partition, Kurzfassung (Aufgabe, Adresse, Aufrufkette) in `haenger.txt`.
+- Bewegungssensor ganz aus (wird beim Start abgeschaltet), Einstellungen dazu aus dem Menü entfernt.
+- USB-Abbruch mitten im Abgleich (10.12. ca. 00:00, ging nur nach Neustart wieder): Kommt das Handy trotz
+  Kabel 30 s nicht zurück, startet der Rekorder selbst neu (nicht während einer Aufnahme) und vermerkt es in `haenger.txt`.

@@ -17,6 +17,7 @@ typedef enum {
     WAKE_DISPLAY = 0,   /* Display/Uhr an */
     WAKE_RECORD,        /* Aufnahme läuft */
     WAKE_USB,           /* USB verbunden (lädt ohnehin) */
+    WAKE_BLE,           /* Bluetooth an (nur auf Anforderung, ca. 2 min) */
     WAKE_COUNT
 } wake_reason_t;
 
@@ -29,6 +30,8 @@ esp_err_t power_init(void);
  */
 enum { ALIVE_APP = 0, ALIVE_INPUT, ALIVE_COUNT };
 void      power_alive(int who, int step, int arg);
+/** Auffälligkeit (z. B. USB kam nicht zurück) in /sdcard/haenger.txt vermerken */
+void      power_note_problem(const char *what);
 /* Hält den Prozessor wach und auf voller Taktung, solange mindestens ein Grund aktiv ist. */
 void      power_keep_awake(wake_reason_t why, bool on);
 
@@ -49,3 +52,4 @@ void      power_dump(void);
 void      power_print_log(void);
 /** Gibt /sdcard/haenger.txt aus (Befehl „haenger“) */
 void      power_print_hangs(void);
+void      power_print_pmlocks(void);   /* Befehl „pmlocks“ */

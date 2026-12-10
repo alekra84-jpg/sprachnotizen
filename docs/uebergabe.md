@@ -15,6 +15,7 @@ offline, vor jeder Werkzeug-Installation und vor dem Flashen fragen.
 | 4 Whisper | fast fertig (App 0.4.4): Schritte 1–6 und Liste ✓, offen: Test mit Arbeitshandy und je 10 echten Notizen | `docs/phase4-test.md` |
 | 5 Texte zurück, Änderungen, Löschen in beide Richtungen (Firmware 0.5.0, App 0.5.0) | ✓ im Alltag getestet (08.12., Privathandy) | `docs/phase5-test.md`, `docs/protocol.md` |
 | Zwischenschritt: Tagesbaum am Rekorder, Kategorien Notiz/Erinnerung (Firmware 0.6.0, App 0.6.0) | ✓ am Gerät getestet (09.12.) | `docs/phase5-test.md` |
+| Phase 6: Abgleich per Bluetooth auf Anforderung (Taste 1 doppelt), Bewegungserkennung entfernt, Diagnose Schlafsperren/Abstürze (Firmware 0.7.0, App 0.7.0) | gebaut, noch nicht am Gerät getestet | `docs/phase6-test.md` |
 | 6 BLE | offen | |
 
 Firmware 0.3.0 hielt im Ruhezustand nur ca. 14 h (~70 mA). 0.3.1 soll das beheben (Leichtschlaf,

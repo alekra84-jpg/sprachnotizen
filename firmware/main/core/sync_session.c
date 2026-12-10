@@ -376,8 +376,13 @@ void sync_session_handle(sync_session_t *s, const sp_frame_t *f)
 
     switch (f->type) {
     case SP_HELLO:        on_hello(s, f->seq, req); break;
-    case SP_PAIR_REQUEST: on_pair_request(s, f->seq, req); break;
-    case SP_PAIR_STATUS:  on_pair_status(s, f->seq, req); break;
+    case SP_PAIR_REQUEST:
+    case SP_PAIR_STATUS:
+        if (s->ops->pairing_disabled)
+            sync_session_send_error(s, f->seq, f->type, "pair_usb_only", "Neues Handy bitte einmal per USB-Kabel koppeln");
+        else if (f->type == SP_PAIR_REQUEST) on_pair_request(s, f->seq, req);
+        else on_pair_status(s, f->seq, req);
+        break;
     case SP_AUTH_BEGIN:   on_auth_begin(s, f->seq, req); break;
     case SP_AUTH:         on_auth(s, f->seq, req); break;
     case SP_BYE:

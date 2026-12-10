@@ -11,6 +11,16 @@
     <!-- Nur für den einmaligen, ausdrücklich angestoßenen Modell-Download (Einstellungen) -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Bluetooth-Abgleich (Phase 6): Verbindung zum eingerichteten Rekorder, Start im Hintergrund,
+         sobald er wirbt (Companion Device Manager). Kein Standort, kein freies Scannen. -->
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND" />
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
+
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
@@ -39,6 +49,15 @@
             android:name=".sync.SyncService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <service
+            android:name=".ble.RecorderPresenceService"
+            android:exported="true"
+            android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE">
+            <intent-filter>
+                <action android:name="android.companion.CompanionDeviceService" />
+            </intent-filter>
+        </service>
 
         <!-- Umwandlung in Text (WorkManager-Vordergrundarbeit) -->
         <service

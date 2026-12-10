@@ -36,6 +36,11 @@ class Prefs(context: Context) {
         get() = sp.getString("paired_recorder", "") ?: ""
         set(v) = sp.edit().putString("paired_recorder", v).apply()
 
+    /** Bluetooth-Adresse des eingerichteten Rekorders (null = nur USB) */
+    var bleAddress: String?
+        get() = sp.getString("ble_address", null)
+        set(v) = sp.edit().putString("ble_address", v).apply()
+
     var lastSync: Long
         get() = sp.getLong("last_sync", 0)
         set(v) = sp.edit().putLong("last_sync", v).apply()

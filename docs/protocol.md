@@ -17,7 +17,27 @@ Geräts bei Espressif eine eigene PID beantragen).
 
 Die App erkennt den Rekorder an VID/PID (`res/xml/device_filter.xml`) und startet beim Anstecken.
 
-**Bluetooth (Phase 6):** derselbe Byte-Strom über eine GATT-Charakteristik (Schreiben/Benachrichtigen).
+**Bluetooth LE (Phase 6, ab Firmware 0.7.0):** derselbe Byte-Strom (gleiche Rahmen und Befehle) über GATT.
+
+| | UUID | Eigenschaften |
+|---|---|---|
+| Dienst | `5e7d0001-8c3a-4b8e-9f2d-6a1c2b3d4e5f` | wird beworben, Name „Sprachnotizen“ |
+| RX (Handy → Rekorder) | `5e7d0002-…` | Schreiben mit Antwort, nur verschlüsselt |
+| TX (Rekorder → Handy) | `5e7d0003-…` | Benachrichtigen (CCCD 0x2902) |
+
+- Der Rekorder wirbt **nur auf Anforderung**: Taste 1 (BOOT) doppelt oder „⟳ Abgleichen“ (ohne USB). Danach 2 min
+  erreichbar; ohne Verbindung schaltet er Bluetooth ganz ab (Funk und Stack, keine Schlafsperre mehr).
+  Nach `BYE` und Trennen: Abschalten nach 5 s. Getrennt ohne `BYE`: wirbt erneut bis zum Fensterende.
+- Verbindung: 2M-PHY, Datenlänge 251, MTU 247 (Nutzlast je Benachrichtigung MTU − 3). Einmalige
+  Bluetooth-Kopplung (LE Secure Connections, „Just Works“, Bonding) verschlüsselt die Verbindung; die
+  Anmeldung per HMAC bleibt zusätzlich bestehen.
+- **Koppeln eines neuen Handys nur per USB**: `PAIR_REQUEST`/`PAIR_STATUS` über Bluetooth werden mit
+  `pair_usb_only` abgewiesen – das Geheimnis geht nie über Funk.
+- Angemeldet, aber 150 s ohne Daten: der Rekorder trennt. Die App hält eine Sitzung, in der sie auf die
+  Umwandlung wartet, mit `SET_TIME` alle 60 s wach und schickt die Texte danach in derselben Verbindung.
+- Steckt USB, hat USB Vorrang: Bluetooth-Rahmen erhalten `busy`, umgekehrt ebenso.
+- Android: Einrichtung über den Companion Device Manager (Auswahl-Dialog, kein Standort nötig); Android
+  weckt die App (`RecorderPresenceService`), sobald der Rekorder wirbt.
 
 ## Rahmen
 
