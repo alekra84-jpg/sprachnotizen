@@ -119,6 +119,8 @@ static void on_menu_item(menu_item_t item)
     switch (item) {
     case MENU_FILTER:     st->show_both = !st->show_both; break;
     case MENU_BEEP:       st->beep = !st->beep; break;
+    case MENU_MIC:        st->mic_boost = (motion_sens_t)(((int)st->mic_boost + 1) % 3);
+                          audio_set_boost_db((int)st->mic_boost * 6); break;
     case MENU_BRIGHT:     st->brightness = st->brightness >= 100 ? 20 : st->brightness >= 75 ? 100 : st->brightness >= 50 ? 75 : 50;
                           break;   /* apply_display() übernimmt sie nach dem Freigeben der LVGL-Sperre */
     case MENU_CLOCK_SECS: st->clock_secs = st->clock_secs >= 15 ? 5 : (st->clock_secs < 8 ? 8 : st->clock_secs + 2); break;

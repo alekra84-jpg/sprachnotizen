@@ -56,7 +56,7 @@ class TranscribeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         // Automatisch: schnellste Zahl aus dem Geschwindigkeitstest, sonst Anzahl großer Kerne
         val threads = prefs.threads.takeIf { it > 0 } ?: prefs.speed(model.name)?.second ?: WhisperTranscriber.defaultThreads()
         try {
-            WhisperTranscriber(model, threads).use { w ->
+            WhisperTranscriber(model, threads, prefs.vocabulary).use { w ->
                 while (!isStopped) {
                     val n = db.nextWaiting() ?: break
                     total = done + db.count(NoteStatus.WAITING)

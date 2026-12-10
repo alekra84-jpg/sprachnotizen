@@ -32,7 +32,27 @@ static TaskHandle_t s_rec_task;
 static SemaphoreHandle_t s_rec_done;
 static int64_t s_t_press;
 static int s_volume = 80;
-static float s_gain_db = 36.0f;   /* Phase 1: bei 30 dB nur ca. 5 % Pegel */
+static float s_gain_db = 36.0f;
+static volatile float s_boost = 1.0f;   /* digitale Zusatzverstärkung (Menü „Mikrofon lauter“) */
+static volatile int s_boost_db;
+
+void audio_set_boost_db(int db)
+{
+    s_boost_db = db;
+    s_boost = powf(10.0f, db / 20.0f);
+    ESP_LOGI(TAG, "T1: Mikrofon digital +%d dB", db);
+}
+
+/* Weiche Begrenzung ab ca. -2 dBFS statt hartem Abschneiden (kein Knacken bei lauten Stellen) */
+static inline float soft_limit(float y, uint32_t *limited)
+{
+    const float knee = 26000.0f, room = 32767.0f - knee;
+    float a = fabsf(y);
+    if (a <= knee) return y;
+    (*limited)++;
+    float o = knee + room * (a - knee) / (a - knee + room);
+    return y < 0 ? -o : o;
+}   /* Phase 1: bei 30 dB nur ca. 5 % Pegel */
 
 static bool s_open;
 #define IDLE_CLOSE_MS 3000
@@ -129,6 +149,10 @@ static void rec_task(void *arg)
     bool have_hot = false;
     uint32_t mute_from = 0, mute_to = 0;
     bool muting = false, beep_logged = false;
+    /* Pegel-Auswertung: Spitze, Histogramm der 100-ms-Blöcke in dBFS, begrenzte Samples */
+    float out_peak = 0.0f;
+    double blk_ss = 0.0;
+    uint32_t hist[91] = {0}, blocks = 0, limited = 0;
 
     while (s_rec_run) {
         int ret = esp_codec_dev_read(s_mic, buf, CHUNK_FRAMES * 2 * sizeof(int16_t));
@@ -174,7 +198,10 @@ static void rec_task(void *arg)
                 gain += 1.0f / (10 * SAMPLE_RATE / 1000);
                 if (gain > 1.0f) gain = 1.0f;
             }
-            y *= gain;
+            y *= gain * s_boost;
+            y = soft_limit(y, &limited);
+            if (fabsf(y) > out_peak) out_peak = fabsf(y);
+            blk_ss += (double)y * y;
             if (muting && !in_beep && !beep_logged) {
                 beep_logged = true;
                 ESP_LOGI(TAG, "Piep ausgeblendet: %lu–%lu ms der Aufnahme",
@@ -192,6 +219,11 @@ static void rec_task(void *arg)
         if (++pk_n >= 5) { /* ~100 ms */
             s_info.peak_l = pk_l; s_info.peak_r = pk_r;
             pk_l = pk_r = pk_n = 0;
+            double rms = sqrt(blk_ss / (5.0 * CHUNK_FRAMES));
+            int db = rms > 0 ? (int)lrint(-20.0 * log10(rms / 32768.0)) : 90;
+            hist[db < 0 ? 0 : db > 90 ? 90 : db]++;
+            blocks++;
+            blk_ss = 0.0;
         }
         if (fwrite(mono, sizeof(int16_t), CHUNK_FRAMES, s_file) != CHUNK_FRAMES) {
             ESP_LOGE(TAG, "SD-Schreibfehler");
@@ -199,6 +231,15 @@ static void rec_task(void *arg)
         } else {
             s_info.samples += CHUNK_FRAMES;
         }
+    }
+    /* Sprachpegel = Grenze, über der die lautesten 20 % der 100-ms-Blöcke liegen (Pausen zählen kaum) */
+    if (blocks) {
+        uint32_t want = blocks / 5 + 1, acc = 0;
+        int sp = 90;
+        for (int d = 0; d <= 90; d++) { acc += hist[d]; if (acc >= want) { sp = d; break; } }
+        ESP_LOGI(TAG, "T1: Pegel: Spitze %.1f dBFS, Sprache -%d dBFS, begrenzt %lu Samples (Mic %.1f dB + %d dB digital)",
+                 out_peak > 0 ? 20.0 * log10(out_peak / 32768.0) : -90.0, sp, (unsigned long)limited, s_gain_db, s_boost_db);
+        s_info.speech_dbfs = -sp;
     }
     free(buf);
     free(mono);

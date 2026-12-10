@@ -350,7 +350,14 @@ class MainActivity : ComponentActivity() {
                 db.edit(n.id, text, cat)
                 notes = db.all(profile)
                 toEdit = null
-            }, onDelete = { toEdit = null; toDelete = n })
+            }, onDelete = { toEdit = null; toDelete = n },
+            onRetranscribe = if (n.audioPath?.let { java.io.File(it).exists() } == true) ({
+                // Mit aktuellen Begriffen neu erkennen; der neue Text geht beim nächsten Abgleich zum Rekorder
+                db.setStatus(n.id, NoteStatus.WAITING)
+                Transcription.enqueue(this)
+                notes = db.all(profile)
+                toEdit = null
+            }) else null)
         }
 
         toDelete?.let { n ->
@@ -414,6 +421,8 @@ class MainActivity : ComponentActivity() {
             }
             Spacer(Modifier.height(16.dp))
             BleSection(accent)
+            Spacer(Modifier.height(16.dp))
+            VocabularySection(accent)
             Spacer(Modifier.height(16.dp))
             ModelSection(accent)
         }
@@ -551,6 +560,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Eigene Wörter für Whisper (Namen, Fachbegriffe); gängige englische Begriffe sind schon eingebaut. */
+    @Composable
+    private fun VocabularySection(accent: Color) {
+        var words by remember { mutableStateOf(prefs.vocabulary) }
+        Section("Eigene Wörter für die Erkennung") {
+            Text(
+                "Komma-getrennt, z. B. Namen oder Fachbegriffe. Schon enthalten: " +
+                    de.sprachnotizen.app.whisper.WhisperTranscriber.TERMS + ".", color = DIM, fontSize = 14.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(value = words, onValueChange = { words = it }, minLines = 2, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = {
+                prefs.vocabulary = words.trim()
+                Toast.makeText(this@MainActivity, "Gespeichert – gilt für neue Aufnahmen (alte: Notiz antippen → „Neu umwandeln“)", Toast.LENGTH_LONG).show()
+            }, enabled = words.trim() != prefs.vocabulary) { Text("Speichern", color = accent) }
+        }
+    }
+
     /** Bluetooth-Abgleich: einrichten / entfernen. Koppeln (Geheimnis) bleibt USB. */
     @Composable
     private fun BleSection(accent: Color) {
@@ -610,7 +638,8 @@ class MainActivity : ComponentActivity() {
 
     /** Text und Kategorie bearbeiten. Änderungen gehen beim nächsten Abgleich zum Rekorder (Phase 5). */
     @Composable
-    private fun EditDialog(n: Note, accent: Color, onDismiss: () -> Unit, onSave: (String, String) -> Unit, onDelete: () -> Unit) {
+    private fun EditDialog(n: Note, accent: Color, onDismiss: () -> Unit, onSave: (String, String) -> Unit, onDelete: () -> Unit,
+                           onRetranscribe: (() -> Unit)? = null) {
         var text by remember(n.id) { mutableStateOf(n.text) }
         var cat by remember(n.id) { mutableStateOf(n.category.ifEmpty { Categorizer.OTHER }) }
         AlertDialog(
@@ -626,6 +655,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.padding(end = 6.dp)
                         )
                     }
+                    if (onRetranscribe != null) TextButton(onClick = onRetranscribe) { Text("Neu umwandeln", color = accent) }
                     TextButton(onClick = onDelete) { Text("Aufnahme löschen …", color = Color(0xFFFF6B6B)) }
                 }
             },

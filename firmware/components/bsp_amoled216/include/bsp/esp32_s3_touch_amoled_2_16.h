@@ -250,6 +250,9 @@ typedef struct {
  */
 lv_display_t *bsp_display_start(void);
 
+/** Streifenhöhe der Zeichenpuffer (> 0 intern, < 0 PSRAM), vor bsp_display_start() setzen */
+extern int bsp_display_buffer_lines;
+
 /**
  * @brief Initialize display
  *

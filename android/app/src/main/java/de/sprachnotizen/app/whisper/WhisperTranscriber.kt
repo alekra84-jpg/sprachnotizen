@@ -3,7 +3,9 @@ package de.sprachnotizen.app.whisper
 import java.io.File
 
 /** Whisper-Erkennung (Deutsch, Greedy, ohne Zeitstempel). Ein Kontext je Modell, nicht threadsicher. */
-class WhisperTranscriber(modelFile: File, private val threads: Int) : Transcriber {
+class WhisperTranscriber(modelFile: File, private val threads: Int, extraWords: String = "") : Transcriber {
+    private val prompt = buildPrompt(extraWords)
+
     private var ctx: Long = WhisperLib.initContext(modelFile.absolutePath)
 
     init {
@@ -20,7 +22,7 @@ class WhisperTranscriber(modelFile: File, private val threads: Int) : Transcribe
         val speech = AudioPrep.trimForSpeech(samples)
         if (speech == null) { lastComputeMs = 0; return AudioPrep.NOTHING }
         val t0 = System.nanoTime()
-        val raw = WhisperLib.transcribe(ctx, speech, threads, "de", PROMPT)
+        val raw = WhisperLib.transcribe(ctx, speech, threads, "de", prompt)
             ?: throw IllegalStateException("Whisper-Fehler")
         lastComputeMs = (System.nanoTime() - t0) / 1_000_000
         return AudioPrep.cleanText(raw)
@@ -32,6 +34,16 @@ class WhisperTranscriber(modelFile: File, private val threads: Int) : Transcribe
 
     companion object {
         const val PROMPT = "Kurze Sprachnotiz auf Deutsch mit korrekter Zeichensetzung."
+
+        /** Englische Fachwörter, die im deutschen Satz sonst eingedeutscht werden („Brutusverbindung“, 10.12.). */
+        const val TERMS = "Bluetooth, USB, WLAN, App, Update, Display, Akku, E-Mail, Laptop, Smartphone, Tablet, " +
+            "Meeting, Call, Online, Download, Upload, Backup, Cloud, Link, Team, Feedback, Deadline, Rekorder"
+
+        /** Whisper nimmt den Prompt als vorausgehenden Text: Schreibweisen daraus werden bevorzugt. */
+        fun buildPrompt(extraWords: String): String {
+            val extra = extraWords.split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+            return "$PROMPT Begriffe: $TERMS" + (if (extra.isNotEmpty()) ", $extra." else ".")
+        }
 
         /** Anzahl großer CPU-Kerne (höchster Takt über dem kleinsten), mindestens 2, höchstens 6. */
         fun defaultThreads(): Int {

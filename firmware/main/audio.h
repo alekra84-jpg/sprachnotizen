@@ -11,6 +11,7 @@ typedef struct {
     uint32_t start_latency_ms; /* Tastendruck -> erste Audiodaten */
     char     path[64];
     esp_err_t last_error;
+    int      speech_dbfs;      /* nach der Aufnahme: Sprachpegel in dBFS (negativ) */
 } audio_rec_info_t;
 
 esp_err_t audio_init(void);
@@ -29,3 +30,4 @@ esp_err_t audio_play_wav(const char *path);
 void      audio_set_volume(int percent);
 /* Mikrofonverstärkung des ES7210 in dB (0..37,5). */
 void      audio_set_mic_gain(float db);
+void      audio_set_boost_db(int db);   /* digitale Zusatzverstärkung 0/6/12 dB */

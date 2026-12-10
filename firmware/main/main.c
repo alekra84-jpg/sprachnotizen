@@ -31,6 +31,7 @@
 #include "usb_link.h"
 #include "power.h"
 #include "ble_link.h"
+#include "ui/ui_perf.h"
 #include "tusb.h"
 #include "ui/ui.h"
 
@@ -53,10 +54,10 @@ static void console_task(void *arg)
             ESP_LOGI(TAG, "T2: Zeit gesetzt auf %lld", t);
         } else if (strncmp(line, "status", 6) == 0) {
             const settings_t *st = settings_get();
-            ESP_LOGI(TAG, "T2: STATUS profil=%u notizen=%u wartend=%u ungelesen=%u beide=%d piep=%d hell=%d%% uhr=%us empf=%d",
+            ESP_LOGI(TAG, "T2: STATUS profil=%u notizen=%u wartend=%u ungelesen=%u beide=%d piep=%d hell=%d%% uhr=%us mic=+%ddB",
                      st->active_profile, (unsigned)notes_count(), (unsigned)notes_pending_count(-1),
                      (unsigned)notes_unread_count(-1), st->show_both, st->beep, st->brightness,
-                     st->clock_secs, st->motion_sens);
+                     st->clock_secs, (int)st->mic_boost * 6);
         } else if (strncmp(line, "pmlocks", 7) == 0) {
             power_print_pmlocks();
         } else if (strncmp(line, "haenger", 7) == 0) {
@@ -66,6 +67,13 @@ static void console_task(void *arg)
         } else if (strncmp(line, "power", 5) == 0) {
             power_dump();
             power_log_now("befehl");
+        } else if (strncmp(line, "dispbuf ", 8) == 0) {
+            settings_set_display_lines(atoi(line + 8));     /* gilt nach Neustart */
+            ESP_LOGI(TAG, "Zeichenpuffer %d Zeilen gespeichert \xE2\x80\x93 Neustart", atoi(line + 8));
+            vTaskDelay(pdMS_TO_TICKS(200));
+            esp_restart();
+        } else if (strncmp(line, "fps", 3) == 0) {
+            ui_perf_toggle();
         } else if (strncmp(line, "blelog", 6) == 0) {
             ble_link_print_log();
         } else if (strncmp(line, "bletest", 7) == 0) {
@@ -110,9 +118,12 @@ void app_main(void)
     recorder_init(ok_sd);
     bool ok_audio = audio_init() == ESP_OK;
 
+    bsp_display_buffer_lines = settings_display_lines();
     lv_display_t *disp = bsp_display_start();
+    ui_perf_init(disp);
     if (!disp) ESP_LOGE(TAG, "Display-Start fehlgeschlagen");
     bsp_display_brightness_set(settings_get()->brightness);
+    audio_set_boost_db((int)settings_get()->mic_boost * 6);
 
     ui_lock(-1);
     ui_init();

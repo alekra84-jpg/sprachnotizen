@@ -48,3 +48,18 @@ Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, �
 - Helligkeit wird nur noch bei Änderung ans Panel geschickt (vorher 5× pro Sekunde über die Bildleitung).
 - Übertragung ca. 1 s je Sekunde Audio (Ziel war ca. 0,5 s) – ggf. später verbessern.
 - Diagnose: `bletest` (Bluetooth auch am Kabel), `blelog` (Mitschnitt `/sdcard/ble.txt`).
+
+## 0.7.1 (10.12.): Mikrofon und Erkennung
+
+- Bluetooth-Abgleich ohne Kabel mit Taste 1 doppelt: ✓ (Nutzer, 10.12.) – Aufnahme übertragen, Text zurück.
+- Pegelmessung je Aufnahme im Log (`T1: Pegel: Spitze …, Sprache …`):
+  - 36 dB analog, +0 dB digital: Sprache −35 dBFS, Spitze −15,5 dBFS (zu leise)
+  - 36 dB analog, +12 dB digital: Sprache −24 dBFS, Spitze −5,9 dBFS, nichts begrenzt ✓
+  - Menü „Mikrofon lauter“ +0/+6/+12 dB, gespeichert; weiche Begrenzung ab ca. −2 dBFS.
+- App: Whisper-Prompt mit englischen Fachwörtern (Bluetooth, USB, App, …) und eigenen Wörtern
+  (Einstellungen); „Neu umwandeln“ im Notiz-Dialog, solange das Audio auf dem Handy liegt.
+- Erkennung englischer Wörter mit Begriffsliste: ✓ (Nutzer, 10.12.)
+- Scrollen (Befehl `fps`): 16 Zeilen/-Og 6–8 Bilder/s → 32 Zeilen 11–13 → 32 Zeilen/-O2 12–15 Bilder/s.
+  Mit Bluetooth an bleiben 61 KB intern frei, Abgleich ✓. Streifenhöhe per `dispbuf N` (Neustart) änderbar.
+  Weitere Beschleunigung (was kostet das Zeichnen je Bild) vorerst zurückgestellt.
+- Offen: grüner/weißer Bildschirm nach dem Neustart direkt nach dem Flashen (PWR-Neustart hilft).

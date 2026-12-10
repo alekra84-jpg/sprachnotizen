@@ -225,6 +225,8 @@ void ui_menu_build(void)
     snprintf(b, sizeof(b), "%s", st->show_both ? "Beide Profile" : settings_active_profile()->name);
     menu_row("Liste zeigt", b, MENU_FILTER);
     menu_row("Piepton bei Aufnahme", st->beep ? "an" : "aus", MENU_BEEP);
+    snprintf(b, sizeof(b), "+%d dB", (int)st->mic_boost * 6);
+    menu_row("Mikrofon lauter", b, MENU_MIC);
     snprintf(b, sizeof(b), "%u %%", st->brightness);
     menu_row("Helligkeit", b, MENU_BRIGHT);
     snprintf(b, sizeof(b), "%u Sekunden", st->clock_secs);

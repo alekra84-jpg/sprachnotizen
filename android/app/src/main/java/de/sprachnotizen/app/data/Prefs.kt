@@ -41,6 +41,11 @@ class Prefs(context: Context) {
         get() = sp.getString("ble_address", null)
         set(v) = sp.edit().putString("ble_address", v).apply()
 
+    /** Eigene Wörter für die Erkennung (Komma-getrennt), z. B. Namen oder Fachbegriffe */
+    var vocabulary: String
+        get() = sp.getString("vocabulary", "") ?: ""
+        set(v) = sp.edit().putString("vocabulary", v).apply()
+
     var lastSync: Long
         get() = sp.getLong("last_sync", 0)
         set(v) = sp.edit().putLong("last_sync", v).apply()

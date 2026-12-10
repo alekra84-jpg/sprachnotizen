@@ -496,8 +496,19 @@ esp_err_t bsp_touch_new(const bsp_display_cfg_t *cfg, esp_lcd_touch_handle_t *re
     return esp_lcd_touch_new_i2c_cst9217(tp_io_handle, &tp_cfg, ret_touch);
 }
 
+/* Streifenhöhe der Zeichenpuffer: > 0 = Zeilen im internen DMA-Speicher, < 0 = Zeilen im PSRAM.
+ * Wird vor bsp_display_start() gesetzt (main.c, aus NVS „dispbuf“). */
+int bsp_display_buffer_lines = 32;
+
 static lv_display_t *bsp_display_lcd_init(const bsp_display_cfg_t *cfg)
 {
+    int lines = bsp_display_buffer_lines;
+    bool psram = lines < 0;
+    if (psram) lines = -lines;
+    if (lines < 8) lines = 8;
+    if (lines > BSP_LCD_V_RES) lines = BSP_LCD_V_RES;
+    ESP_LOGI(TAG, "Zeichenpuffer: 2 x %d Zeilen (%d KB je Puffer) im %s", lines,
+             lines * BSP_LCD_H_RES * 2 / 1024, psram ? "PSRAM" : "internen Speicher");
     assert(cfg != NULL);
     const bsp_display_config_t disp_config = {
         .max_transfer_sz = BSP_LCD_H_RES * BSP_LCD_V_RES * BSP_LCD_BITS_PER_PIXEL / 8,
@@ -517,8 +528,8 @@ static lv_display_t *bsp_display_lcd_init(const bsp_display_cfg_t *cfg)
             /* Kleine Puffer fest im internen DMA-Speicher (2 x 15 KB, beim Start reserviert).
              * Vorher 50 Zeilen im PSRAM: jede Übertragung brauchte 48 KB internen Zwischenspeicher am
              * Stück – mit Bluetooth an nicht mehr frei, das Bild blieb weiß (ESP_ERR_NO_MEM, 10.12.). */
-            .buffer_height = 16,
-            .use_psram = false,
+            .buffer_height = lines,
+            .use_psram = psram,
             .enable_ppa_accel = false,
             .require_double_buffer = true,
         },
