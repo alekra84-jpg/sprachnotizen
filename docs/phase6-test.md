@@ -62,4 +62,5 @@ Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, �
 - Scrollen (Befehl `fps`): 16 Zeilen/-Og 6–8 Bilder/s → 32 Zeilen 11–13 → 32 Zeilen/-O2 12–15 Bilder/s.
   Mit Bluetooth an bleiben 61 KB intern frei, Abgleich ✓. Streifenhöhe per `dispbuf N` (Neustart) änderbar.
   Weitere Beschleunigung (was kostet das Zeichnen je Bild) vorerst zurückgestellt.
+- Aufnahme + Bluetooth-Abgleich mit optimierter Firmware: ✓ (10.12., „Bluetooth“ korrekt erkannt)
 - Offen: grüner/weißer Bildschirm nach dem Neustart direkt nach dem Flashen (PWR-Neustart hilft).
