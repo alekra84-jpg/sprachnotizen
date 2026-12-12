@@ -15,8 +15,25 @@ static lv_obj_t *s_list_scr, *s_list_box, *s_detail_scr, *s_detail_box;
 
 /* ---------- Liste ---------- */
 
+static void page_title(lv_obj_t *box, bool cats);
+
+/* Nach einem Wischen kein Antippen auslösen (LVGL meldet CLICKED auch nach einer Geste) */
+static bool swiped(void)
+{
+    lv_indev_t *in = lv_indev_active();
+    return in && lv_indev_get_gesture_dir(in) != LV_DIR_NONE;
+}
+
+static void on_gesture(lv_event_t *e)
+{
+    lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
+    if (d == LV_DIR_LEFT) app_post(EV_UI_SWIPE, 1);
+    else if (d == LV_DIR_RIGHT) app_post(EV_UI_SWIPE, -1);
+}
+
 static void on_card(lv_event_t *e)
 {
+    if (swiped()) return;
     note_t *n = lv_event_get_user_data(e);
     if (n) app_post_id(EV_UI_OPEN_NOTE, n->id);
 }
@@ -103,7 +120,7 @@ static int     s_open_n;
 static int32_t s_cat_open[CATS_OPEN_MAX];
 static int     s_cat_open_n;
 /* Reihenfolge der Kategorien innerhalb eines Tages; CAT_NONE = noch nicht umgewandelt */
-static const note_category_t CAT_ORDER[] = { CAT_HANI, CAT_TERMIN, CAT_AUFGABE, CAT_ERINNERUNG, CAT_EINKAUF,
+static const note_category_t CAT_ORDER[] = { CAT_WICHTIG, CAT_HANI, CAT_TERMIN, CAT_AUFGABE, CAT_ERINNERUNG, CAT_EINKAUF,
                                              CAT_IDEE, CAT_NOTIZ, CAT_SONSTIGES, CAT_NONE };
 
 static int32_t cat_key(int32_t day, note_category_t c) { return day * 16 + (int32_t)c; }
@@ -147,6 +164,7 @@ static void day_set_open(int32_t day, bool open)
 
 static void on_day(lv_event_t *e)
 {
+    if (swiped()) return;
     /* Nicht hier neu aufbauen (löscht das Objekt, das gerade das Ereignis bearbeitet) */
     app_post(EV_UI_TOGGLE_DAY, (int32_t)(intptr_t)lv_event_get_user_data(e));
 }
@@ -154,6 +172,7 @@ static void on_day(lv_event_t *e)
 /* Ereignis-Argument: Tag >= 0, Kategorie als -(Tag * 16 + Kategorie) - 1 */
 static void on_cat(lv_event_t *e)
 {
+    if (swiped()) return;
     app_post(EV_UI_TOGGLE_DAY, -(int32_t)(intptr_t)lv_event_get_user_data(e) - 1);
 }
 
@@ -250,6 +269,7 @@ void ui_list_rebuild(void)
     bool keep = s_keep_scroll;
     s_keep_scroll = false;
     lv_obj_clean(s_list_box);
+    page_title(s_list_box, false);
     settings_t *st = settings_get();
     int filter = st->show_both ? -1 : st->active_profile;
     time_t now = time(NULL);
@@ -335,25 +355,28 @@ void ui_list_rebuild(void)
     lv_obj_scroll_to_y(s_list_box, keep ? scroll : 0, LV_ANIM_OFF);
 }
 
-lv_obj_t *ui_list_screen_create(void)
+/* Seite mit Liste und unterer Leiste (Abgleichen + Menü); Wischen links/rechts wechselt die Seite */
+static lv_obj_t *page_create(lv_obj_t **box_out)
 {
-    s_list_scr = lv_obj_create(NULL);
-    lv_obj_add_style(s_list_scr, &g_st_screen, 0);
-    lv_obj_set_scrollable(s_list_scr, false);
+    lv_obj_t *scr = lv_obj_create(NULL);
+    lv_obj_add_style(scr, &g_st_screen, 0);
+    lv_obj_set_scrollable(scr, false);
+    lv_obj_remove_flag(scr, LV_OBJ_FLAG_GESTURE_BUBBLE);   /* Geste endet hier */
+    lv_obj_add_event_cb(scr, on_gesture, LV_EVENT_GESTURE, NULL);
 
-    s_list_box = lv_obj_create(s_list_scr);
-    lv_obj_remove_style_all(s_list_box);
-    lv_obj_set_pos(s_list_box, 0, STATUSBAR_H);
-    lv_obj_set_size(s_list_box, UI_W, UI_H - STATUSBAR_H - BOTTOMBAR_H);
-    lv_obj_set_style_pad_hor(s_list_box, PAD, 0);
-    lv_obj_set_style_pad_ver(s_list_box, 8, 0);
-    lv_obj_set_style_pad_row(s_list_box, 10, 0);
-    lv_obj_set_flex_flow(s_list_box, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scroll_dir(s_list_box, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(s_list_box, LV_SCROLLBAR_MODE_ACTIVE);
+    lv_obj_t *box = lv_obj_create(scr);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_pos(box, 0, STATUSBAR_H);
+    lv_obj_set_size(box, UI_W, UI_H - STATUSBAR_H - BOTTOMBAR_H);
+    lv_obj_set_style_pad_hor(box, PAD, 0);
+    lv_obj_set_style_pad_ver(box, 8, 0);
+    lv_obj_set_style_pad_row(box, 10, 0);
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(box, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(box, LV_SCROLLBAR_MODE_ACTIVE);
+    *box_out = box;
 
-    /* Untere Leiste: Abgleichen + Menü */
-    lv_obj_t *bar = ui_plain(s_list_scr);
+    lv_obj_t *bar = ui_plain(scr);
     lv_obj_set_size(bar, UI_W, BOTTOMBAR_H);
     lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_style_pad_hor(bar, PAD, 0);
@@ -366,7 +389,63 @@ lv_obj_t *ui_list_screen_create(void)
     lv_obj_set_height(b, 60);
     b = ui_button(bar, "Men\xC3\xBC", &font_ui_28, on_menu, NULL);
     lv_obj_set_height(b, 60);
+    return scr;
+}
+
+/* Seitenanzeige oben: „Tage ● ● Kategorien“, die aktive Seite in Akzentfarbe (Schrift hat kein ○) */
+static void page_title(lv_obj_t *box, bool cats)
+{
+    lv_obj_t *row = ui_plain(box);
+    lv_obj_set_width(row, lv_pct(100));
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 10, 0);
+    ui_label(row, &font_ui_28, cats ? COL_TEXT_FAINT : g_pal.accent, "Tage");
+    ui_label(row, &font_ui_28, cats ? COL_TEXT_FAINT : g_pal.accent, "\xE2\x97\x8F");
+    ui_label(row, &font_ui_28, cats ? g_pal.accent : COL_TEXT_FAINT, "\xE2\x97\x8F");
+    ui_label(row, &font_ui_28, cats ? g_pal.accent : COL_TEXT_FAINT, "Kategorien");
+}
+
+lv_obj_t *ui_list_screen_create(void)
+{
+    s_list_scr = page_create(&s_list_box);
     return s_list_scr;
+}
+
+/* ---------- Seite „Kategorien“ ----------
+ * Nur eine Erinnerung, welche Schlüsselwörter es im aktiven Profil gibt: die Namen in ihrer Farbe.
+ * Arbeit: Wichtig, Termin, Aufgabe, Idee (ohne Schlüsselwort -> Aufgabe); privat: alle.
+ */
+static lv_obj_t *s_cats_scr, *s_cats_box;
+
+static const note_category_t WORK_CATS[]    = { CAT_WICHTIG, CAT_TERMIN, CAT_AUFGABE, CAT_IDEE };
+static const note_category_t PRIVATE_CATS[] = { CAT_WICHTIG, CAT_HANI, CAT_TERMIN, CAT_AUFGABE, CAT_ERINNERUNG,
+                                                CAT_EINKAUF, CAT_IDEE, CAT_NOTIZ };
+
+lv_obj_t *ui_cats_screen_create(void)
+{
+    s_cats_scr = page_create(&s_cats_box);
+    return s_cats_scr;
+}
+
+void ui_cats_rebuild(void)
+{
+    lv_obj_clean(s_cats_box);
+    page_title(s_cats_box, true);
+    const profile_t *prof = settings_active_profile();
+    bool work = prof && prof->type == PROFILE_WORK;
+    const note_category_t *cats = work ? WORK_CATS : PRIVATE_CATS;
+    size_t n = work ? sizeof(WORK_CATS) / sizeof(WORK_CATS[0]) : sizeof(PRIVATE_CATS) / sizeof(PRIVATE_CATS[0]);
+    for (size_t i = 0; i < n; i++) {
+        lv_obj_t *l = ui_label(s_cats_box, &font_ui_40_semi, note_category_color(cats[i]), note_category_label(cats[i]));
+        lv_obj_set_width(l, lv_pct(100));
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    }
+    lv_obj_t *h = ui_label(s_cats_box, &font_ui_28, COL_TEXT_FAINT,
+                           work ? "Ohne Stichwort: Aufgabe" : "Ohne Stichwort: Sonstiges");
+    lv_obj_set_width(h, lv_pct(100));
+    lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_pad_top(h, 10, 0);
 }
 
 /* ---------- Vollansicht ---------- */

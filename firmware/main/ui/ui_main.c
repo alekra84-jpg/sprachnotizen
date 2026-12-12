@@ -14,6 +14,7 @@ lv_style_t g_st_accent_bg, g_st_accent_text, g_st_accent_border, g_st_screen, g_
 theme_palette_t g_pal;
 
 static ui_screen_t s_current = UI_LIST;
+static lv_obj_t *s_scr_cats;
 static lv_obj_t *s_scr_list, *s_scr_detail, *s_scr_menu, *s_scr_picker, *s_scr_rec, *s_scr_clock;
 static lv_obj_t *s_bar, *s_bar_profile, *s_bar_profile_lbl, *s_bar_time, *s_bar_right;
 static lv_obj_t *s_toast;
@@ -29,7 +30,8 @@ ui_screen_t ui_current(void) { return s_current; }
 uint32_t ui_profile_rgb(uint8_t profile_id)
 {
     const profile_t *p = settings_profile(profile_id);
-    return p ? theme_hsv_to_rgb(p->color) : COL_TEXT_DIM;
+    if (!p) return COL_TEXT_DIM;
+    return p->type == PROFILE_WORK ? 0xFFFFFFu : theme_hsv_to_rgb(p->color);
 }
 
 /* ---------- Bausteine ---------- */
@@ -94,9 +96,15 @@ static void styles_init(void)
     lv_style_init(&g_st_accent_border);
 }
 
+void ui_profile_palette(const profile_t *p, theme_palette_t *out)
+{
+    if (p && p->type == PROFILE_WORK) theme_palette_from_hsv(theme_rgb_to_hsv(0xFFFFFFu), out);
+    else theme_palette_from_hsv(p ? p->color : theme_rgb_to_hsv(THEME_PRIVATE_RGB), out);
+}
+
 void ui_apply_theme(void)
 {
-    theme_palette_from_hsv(settings_active_profile()->color, &g_pal);
+    ui_profile_palette(settings_active_profile(), &g_pal);
     lv_style_set_bg_color(&g_st_accent_bg, lv_color_hex(g_pal.accent));
     lv_style_set_bg_opa(&g_st_accent_bg, LV_OPA_COVER);
     lv_style_set_text_color(&g_st_accent_bg, lv_color_hex(g_pal.on_accent));
@@ -207,12 +215,13 @@ void ui_toast(const char *text, uint32_t ms)
 void ui_load(lv_obj_t *scr, ui_screen_t which)
 {
     s_current = which;
-    ui_set_statusbar_visible(which == UI_LIST || which == UI_DETAIL || which == UI_MENU || which == UI_PAIRS);
+    ui_set_statusbar_visible(which == UI_LIST || which == UI_CATS || which == UI_DETAIL || which == UI_MENU || which == UI_PAIRS);
     if (which == UI_REC || which == UI_CLOCK || which == UI_PICKER || which == UI_PAIR) toast_hide(NULL);
     if (lv_screen_active() != scr) lv_screen_load(scr);
 }
 
 void ui_show_list(void)   { ui_list_rebuild(); ui_load(s_scr_list, UI_LIST); ui_statusbar_update(); }
+void ui_show_cats(void)   { ui_cats_rebuild(); ui_load(s_scr_cats, UI_CATS); ui_statusbar_update(); }
 void ui_show_detail(const char *id) { ui_detail_build(id); ui_load(s_scr_detail, UI_DETAIL); }
 void ui_show_menu(void)   { ui_menu_build(); ui_load(s_scr_menu, UI_MENU); }
 void ui_show_picker(void) { ui_picker_build(); ui_load(s_scr_picker, UI_PICKER); }
@@ -223,6 +232,7 @@ void ui_init(void)
 {
     styles_init();
     s_scr_list = ui_list_screen_create();
+    s_scr_cats = ui_cats_screen_create();
     s_scr_detail = ui_detail_screen_create();
     s_scr_menu = ui_screens_create_menu();
     s_scr_picker = ui_screens_create_picker();

@@ -36,6 +36,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,7 +59,9 @@ import de.sprachnotizen.app.whisper.ModelStore
 import de.sprachnotizen.app.whisper.SpeedTest
 import de.sprachnotizen.app.usb.UsbTransport
 
-val WORK = Color(0xFF2F7DF6)
+val WORK = Color.White   // Arbeit schlicht schwarz-weiß (wie am Rekorder, 12.12.)
+/** Schrift auf einer Akzentfläche: schwarz auf hellen, weiß auf dunklen Farben */
+fun onAccent(c: Color) = if (c.luminance() > 0.5f) Color.Black else Color.White
 val PRIVATE = Color(0xFF1FB57A)
 private val CARD = Color(0xFF151515)
 private val DIM = Color(0xFFA8A8A8)
@@ -232,7 +235,7 @@ class MainActivity : ComponentActivity() {
         var profile by remember { mutableStateOf(prefs.profile) }
         var settings by remember { mutableStateOf(false) }
         val accent = if (profile == "private") PRIVATE else WORK
-        MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = Color.Black, surface = Color.Black)) {
+        MaterialTheme(colorScheme = darkColorScheme(primary = accent, onPrimary = onAccent(accent), background = Color.Black, surface = Color.Black)) {
             // Ab Android 15 zeichnen Apps immer randlos: Statusleiste und Navigationsleiste freihalten
             Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = Color.Black) {
                 if (profile == null) Setup { p ->
@@ -275,7 +278,7 @@ class MainActivity : ComponentActivity() {
         Button(
             onClick = onClick, modifier = Modifier.fillMaxWidth().height(96.dp),
             colors = ButtonDefaults.buttonColors(containerColor = color), shape = RoundedCornerShape(28.dp)
-        ) { Text(text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = Color.White) }
+        ) { Text(text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = onAccent(color)) }
     }
 
     @Composable
@@ -294,7 +297,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.background(accent, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(if (profile == "private") "Privat" else "Arbeit", color = Color.White, fontSize = 18.sp)
+                    Text(if (profile == "private") "Privat" else "Arbeit", color = onAccent(accent), fontSize = 18.sp)
                 }
                 Spacer(Modifier.weight(1f))
                 OutlinedButton(onClick = { syncNow() }, enabled = !sync.running) { Text("⟳ Jetzt abgleichen", color = accent) }
@@ -311,11 +314,11 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
-                    for (c in listOf<String?>(null) + Categorizer.ALL) {
+                    for (c in listOf<String?>(null) + Categorizer.categoriesFor(prefs.profile)) {
                         FilterChip(
                             selected = category == c, onClick = { category = c },
                             label = { Text(c ?: "Alle") },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accent, selectedLabelColor = Color.White),
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accent, selectedLabelColor = onAccent(accent)),
                             modifier = Modifier.padding(end = 6.dp)
                         )
                     }
@@ -414,7 +417,7 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.height(16.dp))
             Section("Profil dieses Handys") {
                 Box(Modifier.background(accent, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(if (profile == "private") "Privat" else "Arbeit", color = Color.White, fontSize = 18.sp)
+                    Text(if (profile == "private") "Privat" else "Arbeit", color = onAccent(accent), fontSize = 18.sp)
                 }
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(onClick = { confirm = true }) { Text("Auf „$otherName“ umstellen …", color = accent) }
@@ -641,7 +644,7 @@ class MainActivity : ComponentActivity() {
     private fun EditDialog(n: Note, accent: Color, onDismiss: () -> Unit, onSave: (String, String) -> Unit, onDelete: () -> Unit,
                            onRetranscribe: (() -> Unit)? = null) {
         var text by remember(n.id) { mutableStateOf(n.text) }
-        var cat by remember(n.id) { mutableStateOf(n.category.ifEmpty { Categorizer.OTHER }) }
+        var cat by remember(n.id) { mutableStateOf(n.category.ifEmpty { Categorizer.fallbackFor(n.profile) }) }
         AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text("${DayGroup.time(n.created)} · ${DayGroup.duration(n.durationMs)}") },
@@ -649,9 +652,9 @@ class MainActivity : ComponentActivity() {
                 Column {
                     OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth())
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp)) {
-                        for (c in Categorizer.ALL) FilterChip(
+                        for (c in Categorizer.categoriesFor(n.profile)) FilterChip(
                             selected = cat == c, onClick = { cat = c }, label = { Text(c) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accent, selectedLabelColor = Color.White),
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accent, selectedLabelColor = onAccent(accent)),
                             modifier = Modifier.padding(end = 6.dp)
                         )
                     }
@@ -684,7 +687,7 @@ class MainActivity : ComponentActivity() {
                         Modifier.size(48.dp).background(accent, CircleShape).clickable { togglePlay(n) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(if (current && isPlaying) "⏸" else "▶", color = Color.White, fontSize = 22.sp)
+                        Text(if (current && isPlaying) "⏸" else "▶", color = onAccent(accent), fontSize = 22.sp)
                     }
                     Spacer(Modifier.width(14.dp))
                 }

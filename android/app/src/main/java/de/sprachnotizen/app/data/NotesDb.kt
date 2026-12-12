@@ -152,10 +152,10 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
     })
 
     /** Kategorie neu bestimmen (nach verbesserter Erkennung): nur Notizen mit „Sonstiges“ oder ohne Kategorie. */
-    fun recategorize(f: (String) -> Pair<String, String>): Int {
+    fun recategorize(f: (Note) -> Pair<String, String>): Int {
         var n = 0
         for (note in query("WHERE status IN (?, ?) AND category IN ('Sonstiges', '')", arrayOf(NoteStatus.DONE, NoteStatus.SENT))) {
-            val (cat, text) = f(note.text)
+            val (cat, text) = f(note)
             if (cat != note.category || text != note.text) {
                 update(note.id, ContentValues().apply {
                     put("category", cat); put("text", text)

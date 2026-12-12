@@ -151,7 +151,7 @@ void ui_picker_build(void)
     for (int i = 0; i < st->profile_count; i++) {
         const profile_t *p = &st->profiles[i];
         theme_palette_t pal;
-        theme_palette_from_hsv(p->color, &pal);
+        ui_profile_palette(p, &pal);
         bool active = p->id == st->active_profile;
         char txt[40];
         snprintf(txt, sizeof(txt), active ? "%s  \xE2\x9C\x93" : "%s", p->name);

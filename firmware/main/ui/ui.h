@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef enum { UI_LIST, UI_DETAIL, UI_MENU, UI_PICKER, UI_REC, UI_CLOCK, UI_PAIR, UI_PAIRS } ui_screen_t;
+typedef enum { UI_LIST, UI_DETAIL, UI_MENU, UI_PICKER, UI_REC, UI_CLOCK, UI_PAIR, UI_PAIRS, UI_CATS } ui_screen_t;
 
 bool ui_lock(int32_t timeout_ms);       /* < 0 = unbegrenzt */
 void ui_unlock(void);
@@ -17,6 +17,7 @@ ui_screen_t ui_current(void);
 
 void ui_list_toggle_day(int32_t day);      /* Tag in der Liste auf-/zuklappen, Scrollposition bleibt */
 void ui_show_list(void);                 /* baut die Liste neu auf und zeigt sie */
+void ui_show_cats(void);                 /* Seite „Kategorien“ (Wischen aus der Liste) */
 void ui_show_detail(const char *note_id);
 void ui_show_menu(void);
 void ui_show_picker(void);

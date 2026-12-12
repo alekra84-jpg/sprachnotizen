@@ -73,3 +73,12 @@ Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, �
   (wie 09.12.). Firmware-Verhalten unverändert (Leerlauf, keine Wachhalter, kein Hänger) → Verdacht Hardware.
 - Diagnose: alle 15 min `/sdcard/hw.csv` (PMU-/Chiptemperatur, VSYS, Schienen, Display, Touch-Reset,
   Codec, Verstärker, SD); Befehle `hw`, `hwcsv`. Panel-Status (0x0A) lässt sich nicht lesen (0xFF).
+
+## Firmware 0.7.3 / App 0.7.6 (12.12.): Kategorien je Profil, Seite „Kategorien“, Arbeit schwarz-weiß
+
+- App: Arbeit nur Wichtig, Termin, Aufgabe, Idee; ohne Schlüsselwort → Aufgabe (Text bleibt).
+  Privat zusätzlich „Wichtig“. Filter und Bearbeiten zeigen nur die Kategorien des Profils.
+- Rekorder: Kategorie „Wichtig“ (rot, oben im Tag); Wischen nach links zeigt die Kategorien des
+  aktiven Profils in ihren Farben als Merkhilfe, nach rechts zurück; Profil Arbeit weiß auf schwarz.
+- Arbeitshandy (Android 11): Abgleich nur per Kabel – Bluetooth bräuchte dort eine Hintergrundsuche
+  statt der Gerätepräsenz (ab Android 12), noch nicht gebaut.

@@ -13,15 +13,23 @@ object Categorizer {
     const val REMINDER = "Erinnerung"
     const val NOTE = "Notiz"
     const val HANI = "Hani"
+    const val IMPORTANT = "Wichtig"
     const val OTHER = "Sonstiges"
 
-    val ALL = listOf(HANI, IDEA, TASK, SHOPPING, APPOINTMENT, REMINDER, NOTE, OTHER)
+    val ALL = listOf(HANI, IMPORTANT, IDEA, TASK, SHOPPING, APPOINTMENT, REMINDER, NOTE, OTHER)
+    /** Profil „Arbeit“: nur vier Kategorien; Notizen ohne Schlüsselwort werden Aufgaben (12.12.) */
+    val WORK = listOf(IMPORTANT, APPOINTMENT, TASK, IDEA)
+
+    fun isWork(profile: String?) = profile == "work"
+    fun categoriesFor(profile: String?) = if (isWork(profile)) WORK else ALL
+    fun fallbackFor(profile: String?) = if (isWork(profile)) TASK else OTHER
 
     private val KEYWORDS = mapOf(
         "idee" to IDEA, "ide" to IDEA,   // Whisper verschluckt gern das zweite e
         "aufgabe" to TASK, "todo" to TASK, "erledigen" to TASK,
         "einkauf" to SHOPPING, "einkaufen" to SHOPPING, "einkaufsliste" to SHOPPING,
         "termin" to APPOINTMENT,
+        "wichtig" to IMPORTANT,
         "erinnerung" to REMINDER, "erinneremich" to REMINDER,
         "notiz" to NOTE,
         /* Name: Whisper schreibt ihn je nach Aussprache verschieden */
@@ -42,14 +50,15 @@ object Categorizer {
     data class Result(val category: String, val text: String)
 
     /** Erhöhen, wenn sich die Erkennung ändert: vorhandene „Sonstiges“-Notizen werden dann neu eingeordnet. */
-    const val VERSION = 5
+    const val VERSION = 6
 
-    fun categorize(raw: String): Result {
+    fun categorize(raw: String, profile: String? = null): Result {
         val text = raw.trim()
         if (text == de.sprachnotizen.app.whisper.AudioPrep.NOTHING) return Result("", text)   // Stille: keine Kategorie
-        val m = FIRST.find(text) ?: return Result(OTHER, text)
+        val other = fallbackFor(profile)
+        val m = FIRST.find(text) ?: return Result(other, text)
         val key = m.groupValues[1].lowercase().replace(Regex("""[\s-]"""), "")
-        val cat = KEYWORDS[key] ?: return Result(OTHER, text)
+        val cat = KEYWORDS[key]?.takeIf { it in categoriesFor(profile) } ?: return Result(other, text)
         // Satzzeichen und Leerraum nach dem Schlüsselwort entfernen
         val rest = text.substring(m.range.last + 1).trimStart(::isPunct)
         if (rest.isEmpty()) return Result(cat, text)       // nur das Schlüsselwort: Text so lassen

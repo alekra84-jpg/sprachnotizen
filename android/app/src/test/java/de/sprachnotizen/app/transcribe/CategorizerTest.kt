@@ -68,4 +68,21 @@ class CategorizerTest {
     @Test fun keywordOnlyKeepsText() {
         check("Idee.", "Idee", "Idee.")
     }
+
+    @Test
+    fun arbeitNurVierKategorien() {
+        fun w(input: String) = Categorizer.categorize(input, "work")
+        assertEquals("Wichtig", w("Wichtig: Angebot bis Freitag.").category)
+        assertEquals("Angebot bis Freitag.", w("Wichtig: Angebot bis Freitag.").text)
+        assertEquals("Termin", w("Termin Montag 10 Uhr mit Herrn Maier.").category)
+        assertEquals("Idee", w("Ide, Ablauf vereinfachen.").category)
+        // Ohne (Arbeits-)Schlüsselwort: Aufgabe, Text unverändert
+        assertEquals("Aufgabe", w("Server neu starten.").category)
+        assertEquals("Aufgabe", w("Einkauf: Toner bestellen.").category)
+        assertEquals("Einkauf: Toner bestellen.", w("Einkauf: Toner bestellen.").text)
+        assertEquals("Aufgabe", w("Hani, bitte anrufen.").category)
+        // Privat: Wichtig gibt es auch, sonst wie bisher
+        assertEquals("Wichtig", Categorizer.categorize("Wichtig. Pass verlängern.", "private").category)
+        assertEquals("Sonstiges", Categorizer.categorize("Server neu starten.", "private").category)
+    }
 }

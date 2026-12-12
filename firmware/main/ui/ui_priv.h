@@ -27,6 +27,8 @@ extern lv_style_t g_st_screen;         /* schwarzer Bildschirm */
 extern lv_style_t g_st_card;
 extern lv_style_t g_st_btn;            /* dunkle Schaltfläche */
 extern theme_palette_t g_pal;
+/* Farbschema eines Profils; „Arbeit“ schlicht schwarz-weiß (Wunsch 12.12.) */
+void ui_profile_palette(const profile_t *p, theme_palette_t *out);
 
 lv_obj_t *ui_label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, const char *text);
 lv_obj_t *ui_button(lv_obj_t *parent, const char *text, const lv_font_t *font, lv_event_cb_t cb, void *user);
@@ -37,6 +39,8 @@ uint32_t  ui_profile_rgb(uint8_t profile_id);
 
 /* Bildschirme (ui_list.c / ui_screens.c) */
 lv_obj_t *ui_list_screen_create(void);
+lv_obj_t *ui_cats_screen_create(void);
+void      ui_cats_rebuild(void);
 lv_obj_t *ui_detail_screen_create(void);
 lv_obj_t *ui_screens_create_rec(void);
 lv_obj_t *ui_screens_create_clock(void);

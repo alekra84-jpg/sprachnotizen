@@ -19,11 +19,11 @@ python -m esptool --chip esp32s3 -p COM5 read_flash 0 0x1000000 werksfirmware_ba
 3. Testfirmware flashen:
 
 ```bash
-python -m esptool --chip esp32s3 -p COM5 write_flash 0 sprachnotizen_0.7.2_merged.bin
+python -m esptool --chip esp32s3 -p COM5 write_flash 0 sprachnotizen_0.7.3_merged.bin
 ```
 
    Achtung: so wird auch die NVS-Partition überschrieben (Profil, Einstellungen, gekoppelte Handys sind danach weg).
-   Für Updates besser `python flash.py sprachnotizen_0.7.2_merged.bin` – das lässt 0x9000–0xFFFF stehen.
+   Für Updates besser `python flash.py sprachnotizen_0.7.3_merged.bin` – das lässt 0x9000–0xFFFF stehen.
 
 4. Gerät startet neu (sonst einmal ab- und anstecken). Log mitschneiden und dabei die Uhr stellen:
 
@@ -42,5 +42,5 @@ python -m esptool --chip esp32s3 -p COM5 write_flash 0 werksfirmware_backup.bin
 
 Hinweis: Mit esptool ab Version 5 heißen die Befehle auch `read-flash` / `write-flash`; beide Schreibweisen gehen.
 
-Prüfsumme (SHA-256) von `sprachnotizen_0.7.2_merged.bin`:
-`7b4ef1974004e91adc7c35ccab1fea2228370478954ef4dc6e1ae12786832faf`
+Prüfsumme (SHA-256) von `sprachnotizen_0.7.3_merged.bin`:
+`eead93719d2aeb7a3bf101f7559bfcef073323cc805d92819822e26d46fd01a9`

@@ -19,6 +19,10 @@
 #include "usb_link.h"
 #include "ble_link.h"
 
+/* Startseite: Liste (Tage) oder Kategorien – dahin führen Zurück und Aktualisierungen */
+static ui_screen_t s_home = UI_LIST;
+static void show_home(void) { if (s_home == UI_CATS) ui_show_cats(); else ui_show_list(); }
+
 static const char *TAG = "app";
 
 #define DISPLAY_TIMEOUT_MS   20000
@@ -193,6 +197,11 @@ static void handle(const app_event_t *ev)
         if (ui_current() == UI_LIST) ui_list_toggle_day(ev->arg);
         break;
 
+    case EV_UI_SWIPE:   /* Liste <-> Kategorien */
+        if (ui_current() == UI_LIST && ev->arg > 0) { s_home = UI_CATS; ui_show_cats(); }
+        else if (ui_current() == UI_CATS && ev->arg < 0) { s_home = UI_LIST; ui_show_list(); }
+        break;
+
     case EV_UI_TAP_CLOCK:
         if (s_disp == DISP_CLOCK) wake_to_list();
         break;
@@ -225,7 +234,7 @@ static void handle(const app_event_t *ev)
     }
 
     case EV_UI_BACK:
-        ui_show_list();
+        show_home();
         break;
 
     case EV_UI_OPEN_MENU:
@@ -310,7 +319,7 @@ static void handle(const app_event_t *ev)
         if (ev->arg > 0) snprintf(b, sizeof(b), "✓ %d Aufnahme%s \xC3\xBC" "bertragen", (int)ev->arg, ev->arg == 1 ? "" : "n");
         else snprintf(b, sizeof(b), "✓ Abgleich fertig, nichts Neues");
         if (s_disp != DISP_REC) {
-            if (ui_current() == UI_LIST) ui_show_list();
+            if (ui_current() == UI_LIST || ui_current() == UI_CATS) show_home();
             ui_toast(b, 3500);
             lv_display_trigger_activity(NULL);
         }
@@ -318,7 +327,7 @@ static void handle(const app_event_t *ev)
     }
 
     case EV_NOTES_CHANGED:
-        if (ui_current() == UI_LIST) ui_show_list();
+        if (ui_current() == UI_LIST || ui_current() == UI_CATS) show_home();
         else ui_statusbar_update();
         break;
 

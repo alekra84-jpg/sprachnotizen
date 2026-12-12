@@ -66,7 +66,7 @@ class TranscribeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                     try {
                         val f = n.audioPath?.let(::File)
                         if (f == null || !f.exists()) throw WavFormatException("Audiodatei fehlt")
-                        val c = Categorizer.categorize(w.transcribe(f))
+                        val c = Categorizer.categorize(w.transcribe(f), n.profile)
                         db.setText(n.id, c.text, c.category, w.lastComputeMs)
                         Log.i(TAG, "${n.id}: ${w.lastAudioMs} ms Audio in ${w.lastComputeMs} ms (${model.name}, $threads Threads)")
                     } catch (e: WavFormatException) {
@@ -133,7 +133,7 @@ object Transcription {
         val db = NotesDb.get(ctx)
         val prefs = Prefs(ctx)
         if (prefs.categorizerVersion < Categorizer.VERSION) {
-            db.recategorize { t -> Categorizer.categorize(t).let { it.category to it.text } }
+            db.recategorize { note -> Categorizer.categorize(note.text, note.profile).let { it.category to it.text } }
             prefs.categorizerVersion = Categorizer.VERSION
         }
         if (db.count(NoteStatus.WAITING, NoteStatus.WORKING) > 0) enqueue(ctx)
