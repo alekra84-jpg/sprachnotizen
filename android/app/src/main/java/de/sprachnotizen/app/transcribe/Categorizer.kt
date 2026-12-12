@@ -18,7 +18,7 @@ object Categorizer {
     val ALL = listOf(HANI, IDEA, TASK, SHOPPING, APPOINTMENT, REMINDER, NOTE, OTHER)
 
     private val KEYWORDS = mapOf(
-        "idee" to IDEA,
+        "idee" to IDEA, "ide" to IDEA,   // Whisper verschluckt gern das zweite e
         "aufgabe" to TASK, "todo" to TASK, "erledigen" to TASK,
         "einkauf" to SHOPPING, "einkaufen" to SHOPPING, "einkaufsliste" to SHOPPING,
         "termin" to APPOINTMENT,
@@ -42,7 +42,7 @@ object Categorizer {
     data class Result(val category: String, val text: String)
 
     /** Erhöhen, wenn sich die Erkennung ändert: vorhandene „Sonstiges“-Notizen werden dann neu eingeordnet. */
-    const val VERSION = 4
+    const val VERSION = 5
 
     fun categorize(raw: String): Result {
         val text = raw.trim()

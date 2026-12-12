@@ -37,6 +37,7 @@ class CategorizerTest {
     @Test fun reminderAndNote() {
         check("Erinnerung: Mama anrufen.", "Erinnerung", "Mama anrufen.")
         check("Hani, bitte Brot mitbringen.", "Hani", "Bitte Brot mitbringen.")
+        check("Ide, wir testen, ob alles funktioniert.", "Idee", "Wir testen, ob alles funktioniert.")
         check("Hanni: Termin beim Zahnarzt.", "Hani", "Termin beim Zahnarzt.")
         check("Honey. Wir brauchen Milch.", "Hani", "Wir brauchen Milch.")
         check("Erinnere mich, morgen den Müll rauszustellen.", "Erinnerung", "Morgen den Müll rauszustellen.")
