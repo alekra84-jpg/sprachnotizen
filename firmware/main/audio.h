@@ -30,4 +30,5 @@ esp_err_t audio_play_wav(const char *path);
 void      audio_set_volume(int percent);
 /* Mikrofonverstärkung des ES7210 in dB (0..37,5). */
 void      audio_set_mic_gain(float db);
-void      audio_set_boost_db(int db);   /* digitale Zusatzverstärkung 0/6/12 dB */
+void      audio_set_boost_db(int db);
+bool      audio_codecs_open(void);    /* Diagnose: Codecs/Verstärker gerade geöffnet */   /* digitale Zusatzverstärkung 0/6/12 dB */

@@ -294,6 +294,9 @@ void bsp_display_unlock(void);
  */
 esp_err_t bsp_display_panel_sleep(bool sleep);
 
+/** Diagnose: ein Byte aus einem Panel-Register lesen (z. B. 0x0A Power Mode) */
+esp_err_t bsp_display_read_reg(uint8_t reg, uint8_t *val);
+
 /**
  * @brief Sprachnotizen: Touch-Controller über die Reset-Leitung aus-/einschalten.
  */

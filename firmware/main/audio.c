@@ -476,3 +476,5 @@ esp_err_t audio_init(void)
     ESP_LOGI(TAG, "Audio bereit (16 kHz, 2 Mics)");
     return ESP_OK;
 }
+
+bool audio_codecs_open(void) { return s_open; }

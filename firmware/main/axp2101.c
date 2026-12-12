@@ -151,3 +151,8 @@ esp_err_t axp2101_read_regs(uint8_t reg, uint8_t *out, size_t len)
     if (!s_dev) return ESP_ERR_INVALID_STATE;
     return i2c_dev_read(s_dev, reg, out, len);
 }
+
+esp_err_t axp2101_write_reg(uint8_t reg, uint8_t val)
+{
+    return s_dev ? i2c_dev_write_u8(s_dev, reg, val) : ESP_ERR_INVALID_STATE;
+}

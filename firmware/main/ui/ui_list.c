@@ -82,7 +82,8 @@ static void add_card(lv_obj_t *parent, note_t *n, bool show_profile)
 }
 
 /* ---------- Tagesbaum ----------
- * Jeder Tag ist ein Knoten: Kopfzeile „+ Gestern · 08.12.   12“, Antippen klappt auf/zu.
+ * Tag -> Kategorie -> Notizen (0.7.2). Jeder Tag und jede Kategorie darin ist ein Knoten,
+ * Antippen klappt auf/zu. Tag: „+ Gestern · 08.12.   12“, darunter eingerückt „+ Hani   3“.
  * Der neueste Tag öffnet sich von selbst (auch nach Mitternacht mit der ersten neuen Notiz),
  * sonst bleibt der Zustand, wie der Nutzer ihn gesetzt hat (bis zum Neustart).
  */
@@ -97,6 +98,32 @@ typedef struct {
 
 static int32_t s_open[DAYS_OPEN_MAX];
 static int     s_open_n;
+/* Offene Kategorien als Schlüssel Tag * 16 + Kategorie */
+#define CATS_OPEN_MAX 32
+static int32_t s_cat_open[CATS_OPEN_MAX];
+static int     s_cat_open_n;
+/* Reihenfolge der Kategorien innerhalb eines Tages; CAT_NONE = noch nicht umgewandelt */
+static const note_category_t CAT_ORDER[] = { CAT_HANI, CAT_TERMIN, CAT_AUFGABE, CAT_ERINNERUNG, CAT_EINKAUF,
+                                             CAT_IDEE, CAT_NOTIZ, CAT_SONSTIGES, CAT_NONE };
+
+static int32_t cat_key(int32_t day, note_category_t c) { return day * 16 + (int32_t)c; }
+
+static bool cat_is_open(int32_t key)
+{
+    for (int i = 0; i < s_cat_open_n; i++) if (s_cat_open[i] == key) return true;
+    return false;
+}
+
+static void cat_toggle(int32_t key)
+{
+    for (int i = 0; i < s_cat_open_n; i++) {
+        if (s_cat_open[i] != key) continue;
+        s_cat_open[i] = s_cat_open[--s_cat_open_n];
+        return;
+    }
+    if (s_cat_open_n == CATS_OPEN_MAX) memmove(s_cat_open, s_cat_open + 1, sizeof(s_cat_open[0]) * --s_cat_open_n);
+    s_cat_open[s_cat_open_n++] = key;
+}
 static int32_t s_auto_day = INT32_MIN;   /* zuletzt automatisch geöffneter (neuester) Tag */
 static bool    s_keep_scroll;
 
@@ -124,9 +151,16 @@ static void on_day(lv_event_t *e)
     app_post(EV_UI_TOGGLE_DAY, (int32_t)(intptr_t)lv_event_get_user_data(e));
 }
 
+/* Ereignis-Argument: Tag >= 0, Kategorie als -(Tag * 16 + Kategorie) - 1 */
+static void on_cat(lv_event_t *e)
+{
+    app_post(EV_UI_TOGGLE_DAY, -(int32_t)(intptr_t)lv_event_get_user_data(e) - 1);
+}
+
 void ui_list_toggle_day(int32_t day)
 {
-    day_set_open(day, !day_is_open(day));
+    if (day < 0) cat_toggle(-day - 1);
+    else day_set_open(day, !day_is_open(day));
     s_keep_scroll = true;
     ui_list_rebuild();
 }
@@ -172,6 +206,44 @@ static void add_day_header(lv_obj_t *parent, const day_group_t *g, time_t create
     ui_label(row, &font_ui_28, COL_TEXT_DIM, b);
 }
 
+static void add_cat_header(lv_obj_t *parent, int32_t key, note_category_t c, bool open,
+                           int count, int unread, int waiting)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, lv_pct(100), 50);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 12, 0);
+    lv_obj_set_style_pad_left(row, 34, 0);          /* eingerückt unter dem Tag */
+    lv_obj_set_style_pad_right(row, 6, 0);
+    lv_obj_set_style_radius(row, 12, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(COL_CARD_PRESSED), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_set_scrollable(row, false);
+    lv_obj_add_event_cb(row, on_cat, LV_EVENT_CLICKED, (void *)(intptr_t)key);
+
+    uint32_t col = c == CAT_NONE ? COL_TEXT_DIM : note_category_color(c);
+    lv_obj_t *sign = ui_label(row, &font_ui_34, col, open ? "\xE2\x80\x93" : "+");
+    lv_obj_set_width(sign, 26);
+    lv_obj_set_style_text_align(sign, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_t *t = ui_label(row, &font_ui_28, col, c == CAT_NONE ? "Wird umgewandelt" : note_category_label(c));
+    lv_obj_set_flex_grow(t, 1);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+
+    char b[16];
+    if (waiting && c != CAT_NONE) {
+        snprintf(b, sizeof(b), "\xE2\x8F\xB3%d", waiting);
+        ui_label(row, &font_ui_28, COL_TEXT_DIM, b);
+    }
+    if (unread) {
+        snprintf(b, sizeof(b), "\xE2\x97\x8F%d", unread);
+        ui_label(row, &font_ui_28, g_pal.accent, b);
+    }
+    snprintf(b, sizeof(b), "%d", count);
+    ui_label(row, &font_ui_28, COL_TEXT_DIM, b);
+}
+
 void ui_list_rebuild(void)
 {
     int32_t scroll = s_keep_scroll ? lv_obj_get_scroll_y(s_list_box) : 0;
@@ -213,15 +285,35 @@ void ui_list_rebuild(void)
         bool open = day_is_open(g->day);
         add_day_header(s_list_box, g, (time_t)notes_at(g->first)->created, now, open, k == 0);
         if (!open) continue;
-        int left = g->count;
-        for (size_t i = g->first; i < notes_count() && left > 0; i++) {
+        /* Kategorien des Tages zählen */
+        int cnt[CAT_COUNT] = {0}, unr[CAT_COUNT] = {0}, wait[CAT_COUNT] = {0};
+        size_t last = g->first;
+        for (size_t i = g->first; i < notes_count(); i++) {
             note_t *n = notes_at(i);
             if (!note_visible(n, filter)) continue;
             if (daygroup_day_number((time_t)n->created) != g->day) break;
-            left--;
-            if (shown >= LIST_MAX_CARDS) { hidden++; continue; }
-            add_card(s_list_box, n, filter < 0);
-            shown++;
+            note_category_t c = (unsigned)n->category < CAT_COUNT ? n->category : CAT_SONSTIGES;
+            cnt[c]++;
+            if (n->status == NOTE_DONE && !n->read) unr[c]++;
+            if (n->status != NOTE_DONE) wait[c]++;
+            last = i;
+        }
+        for (size_t o = 0; o < sizeof(CAT_ORDER) / sizeof(CAT_ORDER[0]); o++) {
+            note_category_t c = CAT_ORDER[o];
+            if (!cnt[c]) continue;
+            int32_t key = cat_key(g->day, c);
+            bool copen = cat_is_open(key);
+            add_cat_header(s_list_box, key, c, copen, cnt[c], unr[c], wait[c]);
+            if (!copen) continue;
+            for (size_t i = g->first; i <= last; i++) {
+                note_t *n = notes_at(i);
+                if (!note_visible(n, filter)) continue;
+                note_category_t nc = (unsigned)n->category < CAT_COUNT ? n->category : CAT_SONSTIGES;
+                if (nc != c) continue;
+                if (shown >= LIST_MAX_CARDS) { hidden++; continue; }
+                add_card(s_list_box, n, filter < 0);
+                shown++;
+            }
         }
     }
     notes_unlock();

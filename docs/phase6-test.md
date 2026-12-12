@@ -64,3 +64,12 @@ Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, �
   Weitere Beschleunigung (was kostet das Zeichnen je Bild) vorerst zurückgestellt.
 - Aufnahme + Bluetooth-Abgleich mit optimierter Firmware: ✓ (10.12., „Bluetooth“ korrekt erkannt)
 - Offen: grüner/weißer Bildschirm nach dem Neustart direkt nach dem Flashen (PWR-Neustart hilft).
+
+## 0.7.2 (12.12.): Kategorie „Hani“, Baum Tag → Kategorie → Notizen, Hardware-Diagnose
+
+- Kategorie „Hani“ (erstes Wort; auch Hanni/Hanny/Hany/Honey/Hannie), Farbe grün: ✓ (Nutzer, 12.12.)
+- Listenbaum Tag → Kategorie → Notizen, beide Ebenen auf-/zuklappbar: ✓ (Nutzer, 12.12.)
+- Akkuverbrauch 10.–11.12.: bis ca. 15 Uhr am 11.12. ca. 15 mA, danach ohne Nutzung ca. 60–70 mA bis leer
+  (wie 09.12.). Firmware-Verhalten unverändert (Leerlauf, keine Wachhalter, kein Hänger) → Verdacht Hardware.
+- Diagnose: alle 15 min `/sdcard/hw.csv` (PMU-/Chiptemperatur, VSYS, Schienen, Display, Touch-Reset,
+  Codec, Verstärker, SD); Befehle `hw`, `hwcsv`. Panel-Status (0x0A) lässt sich nicht lesen (0xFF).

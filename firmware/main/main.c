@@ -21,6 +21,7 @@
 #include "axp2101.h"
 #include "pcf85063.h"
 #include "qmi8658.h"
+#include "hwdiag.h"
 #include "audio.h"
 #include "settings.h"
 #include "notes_store.h"
@@ -64,6 +65,10 @@ static void console_task(void *arg)
             power_print_hangs();
         } else if (strncmp(line, "powercsv", 8) == 0) {
             power_print_log();
+        } else if (strncmp(line, "hwcsv", 5) == 0) {
+            hwdiag_print();
+        } else if (strncmp(line, "hw", 2) == 0) {
+            hwdiag_log("befehl");
         } else if (strncmp(line, "power", 5) == 0) {
             power_dump();
             power_log_now("befehl");

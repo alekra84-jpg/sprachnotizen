@@ -37,4 +37,5 @@ uint32_t theme_scale(uint32_t rgb, uint8_t amount);
 #define CAT_COLOR_SONSTIGES 0x9AA0A6u
 #define CAT_COLOR_NOTIZ     0x7FA7C9u
 #define CAT_COLOR_ERINNERUNG 0x3DD6C6u
+#define CAT_COLOR_HANI      0x8BD450u
 #define REC_RED             0xE53935u

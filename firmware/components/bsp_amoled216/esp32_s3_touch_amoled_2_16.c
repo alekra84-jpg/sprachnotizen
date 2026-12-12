@@ -675,6 +675,15 @@ esp_err_t bsp_display_panel_sleep(bool sleep)
     return err;
 }
 
+esp_err_t bsp_display_read_reg(uint8_t reg, uint8_t *val)
+{
+    if (io_handle == NULL) return ESP_ERR_INVALID_STATE;
+    if (!bsp_display_lock(200)) return ESP_ERR_TIMEOUT;
+    esp_err_t err = esp_lcd_panel_io_rx_param(io_handle, (0x03u << 24) | ((uint32_t)reg << 8), val, 1);  /* QSPI-Lesebefehl */
+    bsp_display_unlock();
+    return err;
+}
+
 esp_err_t bsp_touch_power(bool on)
 {
     /* CST9217 per Reset-Leitung stilllegen (low aktiv). Der Treiber hat den Pin bereits als Ausgang. */

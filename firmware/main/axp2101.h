@@ -33,3 +33,4 @@ void      axp2101_dump(void);
 void      axp2101_clear_all_irq(void);
 /* Diagnose: beliebige Register lesen */
 esp_err_t axp2101_read_regs(uint8_t reg, uint8_t *out, size_t len);
+esp_err_t axp2101_write_reg(uint8_t reg, uint8_t val);

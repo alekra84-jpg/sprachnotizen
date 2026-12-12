@@ -15,6 +15,7 @@
 #include "esp_lv_adapter.h"
 #include "bsp/esp-bsp.h"
 #include "axp2101.h"
+#include "hwdiag.h"
 
 static const char *TAG = "power";
 
@@ -307,7 +308,9 @@ static const char *reset_name(void)
 static void log_task(void *arg)
 {
     vTaskDelay(pdMS_TO_TICKS(5000));
+    hwdiag_init();
     power_log_now(reset_name());
+    hwdiag_log(reset_name());
     log_crash_summary();
     int64_t next_log = esp_timer_get_time() + LOG_INTERVAL_MS * 1000LL;
     for (;;) {
@@ -319,6 +322,7 @@ static void log_task(void *arg)
             snprintf(why, sizeof(why), "15min w=%02x", s_reasons);   /* wer hält gerade wach */
             power_log_now(why);
             log_pm_locks();
+            hwdiag_log(why);
         }
     }
 }
