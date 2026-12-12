@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setupBle() {
-        if (!BleSetup.supported(this)) { Toast.makeText(this, "Bluetooth-Abgleich braucht Android 12 oder neuer", Toast.LENGTH_LONG).show(); return }
+        if (!BleSetup.supported(this)) { Toast.makeText(this, "Bluetooth-Abgleich ist auf diesem Handy nicht möglich", Toast.LENGTH_LONG).show(); return }
         if (!BleSetup.hasPermission(this)) { blePermission.launch(Manifest.permission.BLUETOOTH_CONNECT); return }
         if (!BleSetup.bluetoothOn(this)) { Toast.makeText(this, "Bitte Bluetooth einschalten", Toast.LENGTH_LONG).show(); return }
         bleBusy = "Suche Rekorder …"

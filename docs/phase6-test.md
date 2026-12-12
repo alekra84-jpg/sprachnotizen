@@ -80,5 +80,7 @@ Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, �
   Privat zusätzlich „Wichtig“. Filter und Bearbeiten zeigen nur die Kategorien des Profils.
 - Rekorder: Kategorie „Wichtig“ (rot, oben im Tag); Wischen nach links zeigt die Kategorien des
   aktiven Profils in ihren Farben als Merkhilfe, nach rechts zurück; Profil Arbeit weiß auf schwarz.
-- Arbeitshandy (Android 11): Abgleich nur per Kabel – Bluetooth bräuchte dort eine Hintergrundsuche
-  statt der Gerätepräsenz (ab Android 12), noch nicht gebaut.
+- Arbeitshandy (Android 11), App 0.7.8: Bluetooth-Abgleich über `RecorderWatchService` – hält eine
+  Hintergrundverbindung (autoConnect) zum Rekorder bereit (stiller Dauerhinweis, kein Standort nötig),
+  trennt beim Verbinden und startet den Abgleich; danach wieder bereit. ✓ (Nutzer, 12.12.: Rekorder in
+  Reichweite → Abgleich → Uhr gestellt → Bluetooth aus; Bereitschaft 60 s später wieder aktiv).

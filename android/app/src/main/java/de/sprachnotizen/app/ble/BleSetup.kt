@@ -30,7 +30,7 @@ object BleSetup {
     private const val TAG = "BleSetup"
 
     fun supported(ctx: Context) =
-        Build.VERSION.SDK_INT >= 31 && ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE) &&
+        ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE) &&   // Android 8–11: RecorderWatchService
             ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP)
 
     fun hasPermission(ctx: Context) = Build.VERSION.SDK_INT < 31 ||
@@ -78,12 +78,14 @@ object BleSetup {
     fun remember(ctx: Context, address: String) {
         Prefs(ctx).bleAddress = address
         observe(ctx, address, true)
+        RecorderWatchService.update(ctx)
     }
 
     /** Wieder eintragen (z. B. nach App-Update) – ohne Wirkung, wenn schon aktiv. */
     fun ensureObserving(ctx: Context) {
         val a = Prefs(ctx).bleAddress ?: return
         if (supported(ctx)) observe(ctx, a, true)
+        RecorderWatchService.update(ctx)
     }
 
     fun forget(ctx: Context) {
@@ -96,6 +98,7 @@ object BleSetup {
             else @Suppress("DEPRECATION") cdm?.disassociate(a)
         }.onFailure { Log.w(TAG, "Zuordnung lösen: ${it.message}") }
         Prefs(ctx).bleAddress = null
+        RecorderWatchService.update(ctx)
     }
 
     @SuppressLint("MissingPermission")
