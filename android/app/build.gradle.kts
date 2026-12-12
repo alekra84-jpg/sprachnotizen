@@ -13,8 +13,8 @@ android {
         applicationId = "de.sprachnotizen.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 15
-        versionName = "0.7.2"
+        versionCode = 17
+        versionName = "0.7.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Whisper nur fÃ¼r 64-Bit-ARM (alle Zielhandys)
         ndk { abiFilters += "arm64-v8a" }
@@ -39,6 +39,15 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    // Native Bibliotheken entpacken: ggml sucht seine CPU-Varianten im Bibliotheksordner
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            // Nur ARMv8.0 / v8.2 (+dotprod, +fp16) mitliefern: die v8.6/v9-Varianten (i8mm, SVE) waren
+            // auf dem Pixel 8 Pro doppelt so langsam (small 1,70x statt 0,81x Echtzeit, 12.12.)
+            excludes += setOf("**/libggml-cpu-android_armv8.6_*.so", "**/libggml-cpu-android_armv9.*.so")
+        }
     }
     testOptions {
         unitTests.isReturnDefaultValues = true

@@ -2,7 +2,10 @@
 #include <jni.h>
 #include <string>
 #include <android/log.h>
+#include <dlfcn.h>
+#include <mutex>
 #include "whisper.h"
+#include "ggml-backend.h"
 
 #define TAG "WhisperJni"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -12,9 +15,29 @@ static void log_cb(ggml_log_level level, const char *text, void *) {
     if (level >= GGML_LOG_LEVEL_WARN) LOGW("%s", text);
 }
 
+// CPU-Variante von ggml laden (libggml-cpu-android_armv*.so neben dieser Bibliothek): ggml wählt
+// die schnellste, die der Prozessor kann. Einmal je Prozess.
+static void load_backends() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        Dl_info info{};
+        std::string dir;
+        if (dladdr(reinterpret_cast<void *>(&load_backends), &info) && info.dli_fname) {
+            dir = info.dli_fname;
+            dir = dir.substr(0, dir.find_last_of('/'));
+        }
+        ggml_backend_load_all_from_path(dir.empty() ? nullptr : dir.c_str());
+        for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
+            ggml_backend_dev_t d = ggml_backend_dev_get(i);
+            LOGI("Backend %s (%s) aus %s", ggml_backend_dev_name(d), ggml_backend_dev_description(d), dir.c_str());
+        }
+    });
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_de_sprachnotizen_app_whisper_WhisperLib_initContext(JNIEnv *env, jobject, jstring modelPath) {
     whisper_log_set(log_cb, nullptr);
+    load_backends();
     const char *path = env->GetStringUTFChars(modelPath, nullptr);
     whisper_context_params cp = whisper_context_default_params();
     cp.use_gpu = false;
@@ -74,5 +97,6 @@ Java_de_sprachnotizen_app_whisper_WhisperLib_transcribe(JNIEnv *env, jobject, jl
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_de_sprachnotizen_app_whisper_WhisperLib_systemInfo(JNIEnv *env, jobject) {
+    load_backends();
     return env->NewStringUTF(whisper_print_system_info());
 }

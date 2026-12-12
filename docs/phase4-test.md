@@ -102,3 +102,21 @@ neu geladen, Prüfsumme ok.
 Am Gerät ✓ (Privathandy): Suche, Filter, Bearbeiten, Wiedergabe.
 
 Offen in Phase 4: Test mit dem Arbeitshandy und je 10 echten Notizen auf beiden Handys, Ergebnisse in LIESMICH.md.
+
+## Arbeitshandy – 12.12.2026 (App 0.7.4)
+
+Samsung Galaxy XCover 4s (SM-G398FN), Android 11, Exynos 7885 (Cortex-A73/A53, ARMv8.0), 2,8 GB RAM.
+
+- Kopplung als „Arbeit“ ✓, nur die Arbeit-Notiz kommt dort an; Pixel hat nur private Notizen ✓.
+- Kein Bluetooth-Abgleich (braucht Android 12+), nur Kabel.
+- Whisper stürzte ab (SIGILL): Bibliothek war fest für ARMv8.2+dotprod+fp16 gebaut. Seit 0.7.3 baut ggml
+  mehrere CPU-Varianten (`GGML_CPU_ALL_VARIANTS`) und lädt zur Laufzeit die beste. 0.7.4 liefert nur
+  v8.0, v8.2 und v8.2+fp16 mit – die v8.6/v9-Varianten waren auf dem Pixel doppelt so langsam.
+- XCover, small: 29 s für eine 3,5-s-Notiz („Test 1, 2, 3, 4 …“ korrekt).
+- Pixel 8 Pro, Geschwindigkeitstest (10-s-WAV, beste Thread-Zahl):
+
+| App | Variante | small | base |
+|---|---|---|---|
+| 0.7.2 | fest v8.2+dotprod+fp16 | 0,81× | 0,25× |
+| 0.7.3 | armv9.0 (SVE2, gewählt) | 1,70× | 0,55× |
+| 0.7.4 | armv8.2_2 (gewählt) | 0,88× | 0,25× |
