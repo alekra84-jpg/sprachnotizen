@@ -39,6 +39,9 @@ static bool service_pmu(void)
     return gpio_get_level(PIN_PMU_IRQ) == 1;
 }
 
+static volatile bool s_pmu_stuck;
+bool input_pmu_stuck(void) { return s_pmu_stuck; }
+
 static void input_task(void *arg)
 {
     TaskHandle_t self = xTaskGetCurrentTaskHandle();
@@ -73,15 +76,17 @@ static void input_task(void *arg)
             power_wake_rearm(PIN_KEY_REC, 0, self);
             power_wake_rearm(PIN_KEY_BOOT, 0, self);
             if (!pmu_stuck) power_wake_rearm(PIN_PMU_IRQ, 0, self);
+            else power_wake_disarm(PIN_PMU_IRQ);   /* 0.7.4: hängende Leitung darf den Schlaf nicht blockieren */
+            s_pmu_stuck = pmu_stuck;
             /* Hängt die PMU-Leitung, weckt nur Key3; PWR wird dann alle 250 ms per I2C abgefragt
              * (dazwischen darf der Chip schlafen) statt wie bisher alle 10 ms. */
             /* höchstens 10 s am Stück, damit der Hänger-Wächter ein Lebenszeichen sieht */
             power_alive(ALIVE_INPUT, 1, pmu_stuck);
             uint32_t woke = ulTaskNotifyTake(pdTRUE, pmu_stuck ? pdMS_TO_TICKS(250) : pdMS_TO_TICKS(10000));
             power_alive(ALIVE_INPUT, 2, (int)woke);
-            gpio_intr_disable(PIN_KEY_REC);
-            gpio_intr_disable(PIN_PMU_IRQ);
-            gpio_intr_disable(PIN_KEY_BOOT);
+            power_wake_disarm(PIN_KEY_REC);
+            power_wake_disarm(PIN_PMU_IRQ);
+            power_wake_disarm(PIN_KEY_BOOT);
             if (!woke) continue;           /* nur Zeitablauf: PMU erneut abfragen */
             int k = gpio_get_level(PIN_KEY_REC), p = gpio_get_level(PIN_PMU_IRQ);
             if (k == 0) power_count_wake(PIN_KEY_REC);

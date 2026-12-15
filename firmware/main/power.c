@@ -144,6 +144,12 @@ void power_wake_rearm(gpio_num_t pin, int level, void *task)
     gpio_intr_enable(pin);
 }
 
+void power_wake_disarm(gpio_num_t pin)
+{
+    gpio_intr_disable(pin);
+    gpio_wakeup_disable(pin);            /* sonst weckt ein dauerhaft aktiver Pegel weiter (Schlaf abgelehnt) */
+}
+
 void power_count_wake(gpio_num_t pin)
 {
     if (pin == GPIO_NUM_18 || pin == GPIO_NUM_0) s_stat.wake_key++;   /* Key3 und Taste 1 (BOOT) */

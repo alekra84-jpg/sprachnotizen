@@ -12,9 +12,14 @@
 #include "axp2101.h"
 #include "audio.h"
 #include "power.h"
+#include "input.h"
+#include "board_pins.h"
+#include "driver/gpio.h"
+#include "esp_pm.h"
+#include <string.h>
 
 static const char *TAG = "hwdiag";
-#define HW_FILE "/sdcard/hw.csv"
+#define HW_FILE "/sdcard/hw2.csv"   /* 0.7.4: neue Spalten, neue Datei (hw.csv bleibt) */
 
 static temperature_sensor_handle_t s_tsens;
 
@@ -64,6 +69,22 @@ static void collect(hwdiag_t *h)
 
     /* SD-Karte: antwortet sie im Bereitschaftszustand? */
     h->sd = bsp_sdcard ? (sdmmc_get_status(bsp_sdcard) == ESP_OK ? 1 : 0) : -1;
+
+    /* 0.7.4: PMU-Leitung und Leichtschlaf (Zähler seit Start aus esp_pm_dump_locks) */
+    h->pmu_irq = gpio_get_level(PIN_PMU_IRQ);
+    h->pmu_stuck = input_pmu_stuck();
+    h->sleeps = h->rejects = -1;
+#if CONFIG_PM_PROFILING
+    static char buf[2048];
+    memset(buf, 0, sizeof(buf));
+    FILE *m = fmemopen(buf, sizeof(buf) - 1, "w");
+    if (m) {
+        esp_pm_dump_locks(m);
+        fclose(m);
+        const char *p = strstr(buf, "light_sleep_counts:");
+        if (p) sscanf(p, "light_sleep_counts:%ld light_sleep_reject_counts:%ld", &h->sleeps, &h->rejects);
+    }
+#endif
 }
 
 void hwdiag_init(void)
@@ -79,16 +100,18 @@ void hwdiag_log(const char *why)
 {
     hwdiag_t h = {0};
     collect(&h);
-    ESP_LOGI(TAG, "T7: HW PMU %.1f C, Chip %.1f C, VSYS %u mV, DCDC 0x%02x LDO 0x%02x/0x%02x | Display fw=%d Panel=0x%02x Touch-RST=%d | Codec=%d Verst=%d | SD=%d",
+    ESP_LOGI(TAG, "T7: HW PMU %.1f C, Chip %.1f C, VSYS %u mV, DCDC 0x%02x LDO 0x%02x/0x%02x | Display fw=%d Panel=0x%02x Touch-RST=%d | Codec=%d Verst=%d | SD=%d | PMU-IRQ=%d haengt=%d | Schlaf %ld, abgelehnt %ld",
              h.pmu_temp_c10 / 10.0, h.chip_temp_c10 / 10.0, h.vsys_mv, h.dcdc, h.ldo0, h.ldo1,
-             h.disp_fw, h.panel_pm & 0xFF, h.touch_rst, h.codec_open, h.pa_en, h.sd);
+             h.disp_fw, h.panel_pm & 0xFF, h.touch_rst, h.codec_open, h.pa_en, h.sd,
+             h.pmu_irq, h.pmu_stuck, h.sleeps, h.rejects);
     FILE *f = fopen(HW_FILE, "a");
     if (!f) return;
     if (ftell(f) == 0)
-        fprintf(f, "unix;pmu_c;chip_c;vsys_mv;dcdc;ldo0;ldo1;display_fw;panel_pm;touch_rst;codec;verstaerker;sd;anlass\n");
-    fprintf(f, "%lld;%.1f;%.1f;%u;0x%02x;0x%02x;0x%02x;%d;%d;%d;%d;%d;%d;%s\n",
+        fprintf(f, "unix;pmu_c;chip_c;vsys_mv;dcdc;ldo0;ldo1;display_fw;panel_pm;touch_rst;codec;verstaerker;sd;pmu_irq;pmu_haengt;schlaf;abgelehnt;anlass\n");
+    fprintf(f, "%lld;%.1f;%.1f;%u;0x%02x;0x%02x;0x%02x;%d;%d;%d;%d;%d;%d;%d;%d;%ld;%ld;%s\n",
             (long long)time(NULL), h.pmu_temp_c10 / 10.0, h.chip_temp_c10 / 10.0, h.vsys_mv,
-            h.dcdc, h.ldo0, h.ldo1, h.disp_fw, h.panel_pm, h.touch_rst, h.codec_open, h.pa_en, h.sd, why);
+            h.dcdc, h.ldo0, h.ldo1, h.disp_fw, h.panel_pm, h.touch_rst, h.codec_open, h.pa_en, h.sd,
+            h.pmu_irq, h.pmu_stuck, h.sleeps, h.rejects, why);
     fclose(f);
 }
 

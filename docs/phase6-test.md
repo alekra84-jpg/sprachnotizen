@@ -84,3 +84,14 @@ Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, �
   Hintergrundverbindung (autoConnect) zum Rekorder bereit (stiller Dauerhinweis, kein Standort nötig),
   trennt beim Verbinden und startet den Abgleich; danach wieder bereit. ✓ (Nutzer, 12.12.: Rekorder in
   Reichweite → Abgleich → Uhr gestellt → Bluetooth aus; Bereitschaft 60 s später wieder aktiv).
+
+## Firmware 0.7.4 (15.12.): Leichtschlaf
+
+- Befund aus den Logs 12.–15.12.: Akku zweimal leer (13./14.12., 15.12.), Mehrverbrauch ohne Nutzung,
+  Hardware-Zustand unverändert, nur Chip/PMU-Temperatur steigen → Prozessor, nicht Bauteil.
+- Ursache 1: `bsp_audio_init()` schaltete beide I2S-Kanäle ein → APB-Sperre bis zur ersten Aufnahme
+  (nach jedem Neustart stunden- bis tagelang kein Leichtschlaf). Behoben: Kanäle erst bei Bedarf. ✓ (Sperre nach Start 0).
+- Ursache 2 (Verdacht): Leichtschlaf ca. 490×/s abgelehnt (z. B. 32 Schlafphasen in 69 h). Hängende PMU-Leitung
+  blieb als Weckquelle aktiv → jetzt `power_wake_disarm()`. PMU-Leitung hängt direkt nach dem Start (`haengt=1`),
+  deshalb evtl. weitere Ursache. `hw2.csv` protokolliert Pegel, Hänger, Schlaf- und Ablehnungszähler.
+- Aufnahme nach dem Flashen ✓ (Nutzer). Offen: Messung im Akkubetrieb.

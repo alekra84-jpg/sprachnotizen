@@ -42,6 +42,8 @@ bool      power_display_is_on(void);
 /* Pegel-Interrupt als Weckquelle: bei 'level' wird die ISR einmal ausgelöst (danach gesperrt)
  * und weckt 'task'. Nach der Bearbeitung mit power_wake_rearm() wieder scharf schalten. */
 esp_err_t power_wake_pin(gpio_num_t pin, bool pullup);
+/* Pin weder als Interrupt noch als Weckquelle aus dem Leichtschlaf */
+void power_wake_disarm(gpio_num_t pin);
 void      power_wake_rearm(gpio_num_t pin, int level, void *task_handle);
 
 /* Zähler für die Laufzeit-Doku */
