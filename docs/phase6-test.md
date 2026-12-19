@@ -94,4 +94,4 @@ Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, �
 - Ursache 2 (Verdacht): Leichtschlaf ca. 490×/s abgelehnt (z. B. 32 Schlafphasen in 69 h). Hängende PMU-Leitung
   blieb als Weckquelle aktiv → jetzt `power_wake_disarm()`. PMU-Leitung hängt direkt nach dem Start (`haengt=1`),
   deshalb evtl. weitere Ursache. `hw2.csv` protokolliert Pegel, Hänger, Schlaf- und Ablehnungszähler.
-- Aufnahme nach dem Flashen ✓ (Nutzer). Offen: Messung im Akkubetrieb.
+- Aufnahme nach dem Flashen ✓ (Nutzer). Akkubetrieb 15.–19.12. ✓: 3,7 Tage, ca. 10,5 mA, 0 Ablehnungen (`docs/laufzeit.md`, Messung 4).

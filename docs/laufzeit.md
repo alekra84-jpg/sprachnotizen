@@ -179,3 +179,20 @@ Maßnahmen in 0.7.0:
 - Bewegungssensor ganz aus (wird beim Start abgeschaltet), Einstellungen dazu aus dem Menü entfernt.
 - USB-Abbruch mitten im Abgleich (10.12. ca. 00:00, ging nur nach Neustart wieder): Kommt das Handy trotz
   Kabel 30 s nicht zurück, startet der Rekorder selbst neu (nicht während einer Aufnahme) und vermerkt es in `haenger.txt`.
+
+## Messung 4: Firmware 0.7.4 im Alltag (15.12. 18:00 – 19.12. 09:40)
+
+| Zeitraum | Dauer | Akku | Nutzung | Ø Strom (1000 mAh) |
+|---|---|---|---|---|
+| 15.12. 18:00 – 19.12. 09:40, ohne Neustart | 87,7 h (3,7 Tage) | 99 → 7 % | 4 Aufnahmen, Abgleiche | **ca. 10,5 mA** |
+| zum Vergleich 0.7.3: 12.12. 18:00 – 14.12. 03:30 | 33,5 h | 96 → 13 % | Alltag | ca. 25 mA |
+
+- Leichtschlaf: gleichmäßig ca. 5 400–5 700 Schlafphasen je 15 min (≈ 6/s), **0 Ablehnungen**
+  (0.7.3: ca. 490 Ablehnungen/s, 7–32 Schlafphasen in Tagen). Chip im Ruhezustand 15–19 °C statt 23 °C.
+- PMU-IRQ-Leitung die ganze Zeit low (`pmu_haengt=1`) – stört den Schlaf nicht mehr, PWR wird alle 250 ms abgefragt
+  (Großteil der ≈ 6 Weckungen/s).
+- Scheinbare „Einbrüche“ (z. B. 18.12. 13:40–17:40: 52 → 31 %) liegen bei denselben Spannungen wie früher
+  (≈ 4,0 V und ≈ 3,75 V) und treten trotz Schlaf und normaler Temperatur auf → Knick der Prozentanzeige
+  der PMU (Kennlinie), kein Mehrverbrauch. Die Einbrüche vom 09.–15.12. waren daher teils Anzeige, teils
+  fehlender Schlaf.
+- Nächster Hebel: hängende PMU-Leitung lösen → 250-ms-Abfrage entfällt (weniger Weckungen).
