@@ -16,6 +16,7 @@ import androidx.work.WorkerParameters
 import de.sprachnotizen.app.data.NoteStatus
 import de.sprachnotizen.app.data.NotesDb
 import de.sprachnotizen.app.data.Prefs
+import de.sprachnotizen.app.organizer.Organizer
 import de.sprachnotizen.app.whisper.ModelStore
 import de.sprachnotizen.app.whisper.WavFormatException
 import de.sprachnotizen.app.whisper.WhisperTranscriber
@@ -68,6 +69,10 @@ class TranscribeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                         if (f == null || !f.exists()) throw WavFormatException("Audiodatei fehlt")
                         val c = Categorizer.categorize(w.transcribe(f), n.profile)
                         db.setText(n.id, c.text, c.category, w.lastComputeMs)
+                        // Einkauf/Termin/Erinnerung übernehmen; ein Fehler dort darf die Notiz nicht betreffen
+                        if (n.profile == "private" && Organizer.enabled(prefs)) runCatching {
+                            Organizer.get(applicationContext).importer.import(n.id, c.category, c.text, n.created)
+                        }.onFailure { Log.w(TAG, "Übernahme ${n.id} fehlgeschlagen", it) }
                         Log.i(TAG, "${n.id}: ${w.lastAudioMs} ms Audio in ${w.lastComputeMs} ms (${model.name}, $threads Threads)")
                     } catch (e: WavFormatException) {
                         db.setStatus(n.id, NoteStatus.FAILED, e.message ?: "Falsches Audioformat")

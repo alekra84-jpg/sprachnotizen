@@ -13,8 +13,8 @@ android {
         applicationId = "de.sprachnotizen.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 22
-        versionName = "0.7.9"
+        versionCode = 29
+        versionName = "0.10.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Whisper nur fÃ¼r 64-Bit-ARM (alle Zielhandys)
         ndk { abiFilters += "arm64-v8a" }
@@ -70,6 +70,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("androidx.glance:glance-appwidget:1.2.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test:runner:1.7.0")

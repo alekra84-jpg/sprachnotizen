@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Sprachnotizen</string>
+    <string name="widget_name">Termine und Kiste</string>
+    <string name="widget_description">Die nächsten zwei Termine und die offenen Einkäufe</string>
 </resources>

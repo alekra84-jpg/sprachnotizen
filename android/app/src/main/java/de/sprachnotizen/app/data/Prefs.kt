@@ -46,6 +46,35 @@ class Prefs(context: Context) {
         get() = sp.getString("vocabulary", "") ?: ""
         set(v) = sp.edit().putString("vocabulary", v).apply()
 
+    /** Kalender und Kiste anzeigen (wirkt nur im Profil Privat) */
+    var organizer: Boolean
+        get() = sp.getBoolean("organizer", true)
+        set(v) = sp.edit().putBoolean("organizer", v).apply()
+
+    /** Termine aus dem Kalender-Speicher des Handys (Google) einblenden */
+    var systemCalendar: Boolean
+        get() = sp.getBoolean("system_calendar", false)
+        set(v) = sp.edit().putBoolean("system_calendar", v).apply()
+
+    /** Ausgeblendete Kalender; neu hinzukommende sind damit sichtbar */
+    var hiddenCalendars: Set<Long>
+        get() = sp.getStringSet("hidden_calendars", null).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+        set(v) = sp.edit().putStringSet("hidden_calendars", v.map { it.toString() }.toSet()).apply()
+    val hiddenCalendarsSet get() = sp.contains("hidden_calendars")
+
+    /** Zuletzt gewählte Kalender-Ansicht */
+    var calendarView: String
+        get() = sp.getString("calendar_view", "") ?: ""
+        set(v) = sp.edit().putString("calendar_view", v).apply()
+
+    /** Bis wann fällige Erinnerungen schon geprüft sind (Epoch-Millis) */
+    var reminderCheck: Long
+        get() = sp.getLong("reminder_check", 0)
+        set(v) = sp.edit().putLong("reminder_check", v).apply()
+
+    fun eventColor(category: String, default: Int) = sp.getInt("event_color_$category", default)
+    fun setEventColor(category: String, color: Int) = sp.edit().putInt("event_color_$category", color).apply()
+
     var lastSync: Long
         get() = sp.getLong("last_sync", 0)
         set(v) = sp.edit().putLong("last_sync", v).apply()

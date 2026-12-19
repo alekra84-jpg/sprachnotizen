@@ -37,7 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.runtime.saveable.rememberSaveable
+import de.sprachnotizen.app.organizer.Organizer
+import de.sprachnotizen.app.organizer.Reminders
 import de.sprachnotizen.app.transcribe.NoteActionParser
+import de.sprachnotizen.app.widget.OrganizerWidgets
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,8 +69,9 @@ val WORK = Color.White   // Arbeit schlicht schwarz-weiß (wie am Rekorder, 12.1
 /** Schrift auf einer Akzentfläche: schwarz auf hellen, weiß auf dunklen Farben */
 fun onAccent(c: Color) = if (c.luminance() > 0.5f) Color.Black else Color.White
 val PRIVATE = Color(0xFF1FB57A)
-private val CARD = Color(0xFF151515)
-private val DIM = Color(0xFFA8A8A8)
+internal val CARD = Color(0xFF151515)
+internal val DIM = Color(0xFFA8A8A8)
+internal val RED = Color(0xFFFF6B6B)
 
 class MainActivity : ComponentActivity() {
 
@@ -128,6 +133,8 @@ class MainActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, permReceiver, IntentFilter(ACTION_USB_PERMISSION), ContextCompat.RECEIVER_NOT_EXPORTED)
         bleAddress = prefs.bleAddress
         BleSetup.ensureObserving(this)
+        Reminders.replanAsync(this)
+        if (savedInstanceState == null) handleCalendarIntent(intent)
         setContent { App() }
         handleUsbIntent(intent)
     }
@@ -135,6 +142,30 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleUsbIntent(intent)
+        handleCalendarIntent(intent)
+    }
+
+    // ---------------- Kalender und Kiste (0.8.0, nur Privat) ----------------
+    private var requestedTab by mutableStateOf<Int?>(null)
+    /** Notiz, die nach dem Sprung aus Kalender oder Kiste geöffnet werden soll */
+    private var noteToOpen by mutableStateOf<Note?>(null)
+
+    /** Tippen auf eine Erinnerung oder das Widget öffnet Kalender bzw. Kiste */
+    private fun handleCalendarIntent(i: Intent?) {
+        if (i?.getBooleanExtra(EXTRA_CALENDAR, false) == true) requestedTab = TAB_CALENDAR
+        if (i?.getBooleanExtra(EXTRA_BOX, false) == true) requestedTab = TAB_BOX
+    }
+
+    private fun openNote(id: String) {
+        val n = db.get(id)
+        if (n == null) { Toast.makeText(this, "Die Notiz wurde gelöscht", Toast.LENGTH_SHORT).show(); return }
+        noteToOpen = n
+        requestedTab = TAB_NOTES
+    }
+
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && !Reminders.canNotify(this))
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     override fun onDestroy() {
@@ -224,6 +255,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        OrganizerWidgets.refreshAsync(this)   // Profil, Farben oder Kalenderauswahl können sich geändert haben
         // App im Hintergrund: Wiedergabe anhalten (es gibt keine Benachrichtigungs-Steuerung)
         player?.takeIf { it.isPlaying }?.pause()
         isPlaying = false
@@ -236,6 +268,16 @@ class MainActivity : ComponentActivity() {
     private fun App() {
         var profile by remember { mutableStateOf(prefs.profile) }
         var settings by remember { mutableStateOf(false) }
+        var organizerOn by remember { mutableStateOf(Organizer.enabled(prefs)) }
+        var tab by rememberSaveable { mutableIntStateOf(TAB_NOTES) }
+        LaunchedEffect(requestedTab) {
+            requestedTab?.let { if (organizerOn) tab = it; settings = false; requestedTab = null }
+        }
+        fun organizerChanged() {
+            organizerOn = Organizer.enabled(prefs)
+            if (!organizerOn) tab = TAB_NOTES
+            Reminders.replanAsync(this)
+        }
         val accent = if (profile == "private") PRIVATE else WORK
         MaterialTheme(colorScheme = darkColorScheme(primary = accent, onPrimary = onAccent(accent), background = Color.Black, surface = Color.Black)) {
             // Ab Android 15 zeichnen Apps immer randlos: Statusleiste und Navigationsleiste freihalten
@@ -243,13 +285,31 @@ class MainActivity : ComponentActivity() {
                 if (profile == null) Setup { p ->
                     prefs.profile = p
                     profile = p
+                    organizerChanged()
                     if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
                 } else if (settings) Settings(profile!!, accent, onClose = { settings = false }, onSwitch = { p ->
                     stopPlayback()
                     prefs.profile = p
                     profile = p
                     settings = false
-                }) else Notes(profile!!, accent, onSettings = { settings = true })
+                    organizerChanged()
+                }, onOrganizer = { prefs.organizer = it; organizerChanged() })
+                else if (!organizerOn) Notes(profile!!, accent, onSettings = { settings = true })
+                else Column {
+                    Box(Modifier.weight(1f)) {
+                        val org = remember { Organizer.get(this@MainActivity) }
+                        when (tab) {
+                            TAB_CALENDAR -> CalendarTab(org.calendar, prefs, ::openNote, ::askNotifications)
+                            TAB_BOX -> ShoppingTab(org.shopping, accent, ::openNote)
+                            else -> Notes(profile!!, accent, onSettings = { settings = true })
+                        }
+                    }
+                    NavigationBar(containerColor = CARD, windowInsets = WindowInsets(0)) {
+                        for ((i, t) in listOf("🎙" to "Notizen", "📅" to "Kalender", "🛒" to "Kiste").withIndex()) NavigationBarItem(
+                            selected = tab == i, onClick = { tab = i }, icon = { Text(t.first, fontSize = 22.sp) }, label = { Text(t.second) },
+                            colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFF303030), selectedTextColor = accent, unselectedTextColor = DIM))
+                    }
+                }
             }
         }
     }
@@ -291,6 +351,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(sync.revision, tr.revision) { notes = db.all(profile) }
         var toDelete by remember { mutableStateOf<Note?>(null) }
         var toEdit by remember { mutableStateOf<Note?>(null) }
+        LaunchedEffect(noteToOpen) { noteToOpen?.let { toEdit = it; noteToOpen = null } }
         var category by remember { mutableStateOf<String?>(null) }
         var query by remember { mutableStateOf("") }
         val shown = remember(notes, category, query) { NoteFilter.apply(notes, category, query) }
@@ -405,7 +466,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Settings(profile: String, accent: Color, onClose: () -> Unit, onSwitch: (String) -> Unit) {
+    private fun Settings(profile: String, accent: Color, onClose: () -> Unit, onSwitch: (String) -> Unit,
+                         onOrganizer: (Boolean) -> Unit) {
         BackHandler(onBack = onClose)
         val other = if (profile == "private") "work" else "private"
         val otherName = if (other == "private") "Privat" else "Arbeit"
@@ -425,6 +487,17 @@ class MainActivity : ComponentActivity() {
                 OutlinedButton(onClick = { confirm = true }) { Text("Auf „$otherName“ umstellen …", color = accent) }
             }
             Spacer(Modifier.height(16.dp))
+            if (profile == "private") {
+                var on by remember { mutableStateOf(prefs.organizer) }
+                Section("Kalender und Kiste") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tabs anzeigen und neue Notizen übernehmen", color = DIM, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        Switch(checked = on, onCheckedChange = { on = it; onOrganizer(it) })
+                    }
+                    if (on) SystemCalendarSettings(prefs, accent)
+                }
+                Spacer(Modifier.height(16.dp))
+            }
             BleSection(accent)
             Spacer(Modifier.height(16.dp))
             VocabularySection(accent)
@@ -660,7 +733,11 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.padding(end = 6.dp)
                         )
                     }
-                    NoteActions(n, text, cat, accent)
+                    if (n.audioPath?.let { java.io.File(it).exists() } == true) TextButton(onClick = { togglePlay(n) }) {
+                        Text(if (playingId == n.id && isPlaying) "⏸ Anhalten" else "▶ Anhören", color = accent)
+                    }
+                    if (Organizer.enabled(prefs)) OrganizerActions(n, text, cat, accent, onDismiss)
+                    else NoteActions(n, text, cat, accent)
                     if (onRetranscribe != null) TextButton(onClick = onRetranscribe) { Text("Neu umwandeln", color = accent) }
                     TextButton(onClick = onDelete) { Text("Aufnahme löschen …", color = Color(0xFFFF6B6B)) }
                 }
@@ -668,6 +745,27 @@ class MainActivity : ComponentActivity() {
             confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim(), cat) }) { Text("Speichern", color = accent) } },
             dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
         )
+    }
+
+    /** Privat: Notiz in Kiste oder Kalender übernehmen (neue kommen automatisch dorthin) bzw. dorthin springen. */
+    @Composable
+    private fun OrganizerActions(n: Note, text: String, cat: String, accent: Color, onDone: () -> Unit) {
+        val target = when (cat) {
+            Categorizer.SHOPPING -> TAB_BOX
+            Categorizer.APPOINTMENT, Categorizer.REMINDER -> TAB_CALENDAR
+            else -> return
+        }
+        val importer = remember { Organizer.get(this).importer }
+        val imported = remember(n.id) { importer.isImported(n.id) }
+        val name = if (target == TAB_BOX) "Kiste" else "Kalender"
+        OutlinedButton(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
+            if (!imported && !importer.import(n.id, cat, text, n.created)) {
+                Toast.makeText(this, "Nichts zum Übernehmen erkannt", Toast.LENGTH_SHORT).show()
+                return@OutlinedButton
+            }
+            requestedTab = target
+            onDone()
+        }) { Text(if (imported) "$name öffnen ›" else if (target == TAB_BOX) "In die Kiste legen" else "In den Kalender übernehmen", color = accent) }
     }
 
     /**
@@ -789,6 +887,11 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_CALENDAR = "kalender"
+        const val EXTRA_BOX = "kiste"
+        private const val TAB_NOTES = 0
+        private const val TAB_CALENDAR = 1
+        private const val TAB_BOX = 2
         const val ACTION_USB_PERMISSION = "de.sprachnotizen.app.USB_PERMISSION"
     }
 }

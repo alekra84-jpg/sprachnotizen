@@ -105,3 +105,47 @@ Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, �
   Wochentage, „in zwei Wochen/Stunden“, „14.30 Uhr“, „14 Uhr 30“, „um drei Uhr nachmittags“. 13 Unit-Tests.
 - Grenzen: „Salz und Pfeffer“ → zwei Einträge; „halb drei“, „Viertel nach“ nicht erkannt.
 - Pixel ✓ (Nutzer, 19.12.). XCover noch 0.7.8 (nicht angesteckt).
+
+## App 0.8.0: Kalender und Kiste (nur Profil Privat)
+
+- Paket `organizer/`, eigene Datenbank `organizer.db` (SQLite, keine neue Abhängigkeit); `notes.db` unverändert.
+  Kein Netzwerk-Code; `RemoteSyncClient` ist nur eine leere Schnittstelle, Zusammenführen: neuere Änderung gewinnt.
+- Neue Notizen aus Einkauf/Termin/Erinnerung werden nach der Umwandlung einmalig übernommen (Termine als Entwurf).
+- Kiste: 8 Abteilungen, Korrektur wird gemerkt, Abgehaktes nach 5 min weg (nur geprüft, solange der Tab sichtbar ist).
+- Kalender: Wochenstreifen, Farben, Geburtstag/Jahrestag jährlich, Erinnerungen über einen einzigen Alarm
+  (`Reminders.replan`), nachgeholt nach Neustart.
+- Datenbanktests `OrganizerDbTest` nur per `adb install -r` + `am instrument` starten:
+  `connectedAndroidTest` deinstalliert danach die App samt Notizen.
+- Pixel 19.12.: installiert, `OrganizerDbTest` 4/4 ✓, App startet, Kalender-Tab wird angezeigt ✓. Rest siehe 0.8.1.
+
+## App 0.8.1: Abteilung beim Eingeben, Kalender-Ansichten
+
+- Kiste: Abteilung direkt unter dem Eingabefeld wählbar, wird gemerkt; gelernte Wörter wirken auch in längeren Einträgen.
+- Kalender: Tag/Woche/Monat/Jahr, seitlich wischen blättert, letzte Ansicht wird gemerkt.
+- 81 Unit-Tests ✓. Pixel 19.12.: `OrganizerDbTest` 5/5 ✓, vier Ansichten und einzelnes Wischen ✓.
+- Fehler in 0.8.1: 3× schnell auf „›“ sprang nur 2 Wochen weiter. In 0.8.2 behoben, Pixel: Pfeile 3× schnell, 3× schnell wischen und einzeln wischen ✓.
+- Vom Nutzer bestätigt: Abteilungsauswahl beim Eingeben, Übernahme vom Rekorder, Erinnerung ✓.
+
+## App 0.8.3: Google-Termine einblenden (nur lesen)
+
+- Liest den Kalender-Speicher des Handys (`SystemCalendar`, Berechtigung `READ_CALENDAR`, erst beim Einschalten erfragt);
+  den Abgleich mit Google macht Android. Kein Schreibzugriff, keine Kopie in `organizer.db`, keine eigenen Erinnerungen dafür.
+- Einstellungen › Kalender und Kiste: Schalter (Standard aus) und Auswahl der Kalender.
+- Gleicher Titel und gleicher Beginn wie ein eigener Eintrag: Google-Termin wird ausgeblendet.
+- 84 Unit-Tests ✓. Pixel 20.12.: installiert, startet ohne Berechtigung fehlerfrei ✓. Anzeige der Google-Termine vom Nutzer bestätigt ✓.
+
+## App 0.9.0: Widget „Termine und Kiste“ (Glance 1.2.0)
+
+- Neue Abhängigkeit `androidx.glance:glance-appwidget:1.2.0` (vom Nutzer freigegeben).
+- Zeigt die nächsten 2 Termine (eigene bestätigte und eingeblendete Google-Termine) und offene Einkäufe; Zeilenzahl nach Größe, sonst „+ X weitere“.
+- Abhaken direkt im Widget; Sprung in Kalender bzw. Kiste; im Profil Arbeit keine Daten.
+- Kein regelmäßiger Timer: Aktualisierung bei Änderungen in App und Kalender-Speicher, dazu ein Alarm (ohne Aufwecken)
+  für Terminende, Mitternacht oder Ablauf der 5 Minuten.
+- 88 Unit-Tests ✓. Pixel 20.12.: installiert, beide Sprungziele ✓, Widget platziert, Alarm (0:00 Uhr) und Kalender-Auslöser angemeldet, keine Fehler im Protokoll ✓. Vom Nutzer bestätigt ✓; Abhaken im Widget noch einmal mit gefüllter Kiste prüfen (laut Datenbank war sie seit 0.9.0 leer).
+
+## App 0.10.1: Alexa-Abgleich wieder entfernt
+
+- 0.10.0 enthielt einen Abgleich Kiste ↔ Alexa-Liste über Home Assistant. Entfernt, weil kein Home Assistant vorhanden ist
+  und Amazon anderen Apps seit 1.7.2024 keinen direkten Zugang zur Einkaufsliste gibt. Die App ist wieder offline.
+- organizer.db Version 3 löscht nur die leere Tabelle `alexa_links` aus 0.10.0.
+- 88 Unit-Tests ✓. Pixel 20.12.: installiert, `OrganizerDbTest` 7/7 ✓, Einträge und Termine erhalten, Widget noch eingerichtet ✓.
