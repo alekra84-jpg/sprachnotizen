@@ -13,8 +13,8 @@ android {
         applicationId = "de.sprachnotizen.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 21
-        versionName = "0.7.8"
+        versionCode = 22
+        versionName = "0.7.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Whisper nur fÃ¼r 64-Bit-ARM (alle Zielhandys)
         ndk { abiFilters += "arm64-v8a" }

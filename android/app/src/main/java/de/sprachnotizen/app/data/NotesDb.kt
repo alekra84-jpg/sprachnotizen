@@ -37,7 +37,7 @@ data class Note(
     val computeMs: Long = 0,    // reine Whisper-Rechenzeit
 )
 
-class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 4) {
+class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 5) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -51,7 +51,12 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
         )
         db.execSQL("CREATE INDEX notes_created ON notes(created DESC)")
         createDeletions(db)
+        createChecks(db)
     }
+
+    /** Abgehakte Einträge von Einkaufslisten (0.7.9), nur am Handy */
+    private fun createChecks(db: SQLiteDatabase) =
+        db.execSQL("CREATE TABLE IF NOT EXISTS checks (note_id TEXT NOT NULL, item TEXT NOT NULL, PRIMARY KEY (note_id, item))")
 
     /** Am Handy gelöscht, Rekorder muss noch nachziehen (DELETE beim nächsten Abgleich) */
     private fun createDeletions(db: SQLiteDatabase) =
@@ -70,6 +75,7 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
             db.execSQL("ALTER TABLE notes ADD COLUMN edited INTEGER NOT NULL DEFAULT 0")
         }
         if (oldVersion < 4) createDeletions(db)
+        if (oldVersion < 5) createChecks(db)
     }
 
     fun upsert(n: Note) {
@@ -95,6 +101,7 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
                 "deletions", null, ContentValues().apply { put("id", id); put("profile", n.profile) }, SQLiteDatabase.CONFLICT_REPLACE
             )
             writableDatabase.delete("notes", "id = ?", arrayOf(id))
+            writableDatabase.delete("checks", "note_id = ?", arrayOf(id))
             writableDatabase.setTransactionSuccessful()
         } finally {
             writableDatabase.endTransaction()
@@ -107,8 +114,19 @@ class NotesDb private constructor(context: Context) : SQLiteOpenHelper(context, 
         val path = get(id)?.audioPath
         val gone = writableDatabase.delete("notes", "id = ?", arrayOf(id)) > 0
         writableDatabase.delete("deletions", "id = ?", arrayOf(id))
+        writableDatabase.delete("checks", "note_id = ?", arrayOf(id))
         path?.let { java.io.File(it).delete() }
         return gone
+    }
+
+    fun checkedItems(id: String): Set<String> =
+        readableDatabase.rawQuery("SELECT item FROM checks WHERE note_id = ?", arrayOf(id))
+            .use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+
+    fun setChecked(id: String, item: String, on: Boolean) {
+        if (on) writableDatabase.insertWithOnConflict("checks", null,
+            ContentValues().apply { put("note_id", id); put("item", item) }, SQLiteDatabase.CONFLICT_IGNORE)
+        else writableDatabase.delete("checks", "note_id = ? AND item = ?", arrayOf(id, item))
     }
 
     fun pendingDeletions(profile: String): List<String> =

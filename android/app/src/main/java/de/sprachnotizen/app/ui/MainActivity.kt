@@ -37,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import de.sprachnotizen.app.transcribe.NoteActionParser
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -649,7 +651,7 @@ class MainActivity : ComponentActivity() {
             onDismissRequest = onDismiss,
             title = { Text("${DayGroup.time(n.created)} · ${DayGroup.duration(n.durationMs)}") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth())
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp)) {
                         for (c in Categorizer.categoriesFor(n.profile)) FilterChip(
@@ -658,6 +660,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.padding(end = 6.dp)
                         )
                     }
+                    NoteActions(n, text, cat, accent)
                     if (onRetranscribe != null) TextButton(onClick = onRetranscribe) { Text("Neu umwandeln", color = accent) }
                     TextButton(onClick = onDelete) { Text("Aufnahme löschen …", color = Color(0xFFFF6B6B)) }
                 }
@@ -665,6 +668,55 @@ class MainActivity : ComponentActivity() {
             confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim(), cat) }) { Text("Speichern", color = accent) } },
             dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
         )
+    }
+
+    /**
+     * Einkauf: Liste zum Abhaken (Häkchen bleiben am Handy) und Teilen. Termin/Erinnerung: Eintrag in der
+     * Kalender-App vorbereiten. Folgt dem gerade bearbeiteten Text und der gewählten Kategorie.
+     */
+    @Composable
+    private fun NoteActions(n: Note, text: String, cat: String, accent: Color) {
+        when (cat) {
+            Categorizer.SHOPPING -> {
+                val items = remember(text) { NoteActionParser.parseShoppingList(text) }
+                if (items.isEmpty()) return
+                var checked by remember(n.id) { mutableStateOf(db.checkedItems(n.id)) }
+                Spacer(Modifier.height(8.dp))
+                for (item in items) Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        val on = item.key !in checked
+                        db.setChecked(n.id, item.key, on)
+                        checked = if (on) checked + item.key else checked - item.key
+                    }
+                ) {
+                    Checkbox(checked = item.key in checked, onCheckedChange = null,
+                        colors = CheckboxDefaults.colors(checkedColor = accent, checkmarkColor = onAccent(accent)))
+                    Text(item.text, fontSize = 18.sp, color = if (item.key in checked) DIM else Color.White,
+                        textDecoration = if (item.key in checked) TextDecoration.LineThrough else null)
+                }
+                TextButton(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, NoteActionParser.shoppingText(items, checked))
+                    runCatching { startActivity(Intent.createChooser(send, "Einkaufsliste teilen")) }
+                }) { Text("Als Liste teilen", color = accent) }
+            }
+            Categorizer.APPOINTMENT, Categorizer.REMINDER -> {
+                val e = remember(text, n.created) { NoteActionParser.parseEvent(text, NoteActionParser.recordedAt(n.created)) }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = {
+                    try { startActivity(NoteActionParser.calendarIntent(e, text)) }
+                    catch (_: android.content.ActivityNotFoundException) {
+                        Toast.makeText(this, "Keine Kalender-App gefunden", Toast.LENGTH_LONG).show()
+                    }
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        Text("In Kalender: ${NoteActionParser.label(e)}", color = accent, fontSize = 16.sp)
+                        Text(e.title, color = DIM, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
     }
 
     @Composable

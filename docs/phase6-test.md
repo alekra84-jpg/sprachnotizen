@@ -95,3 +95,13 @@ Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, �
   blieb als Weckquelle aktiv → jetzt `power_wake_disarm()`. PMU-Leitung hängt direkt nach dem Start (`haengt=1`),
   deshalb evtl. weitere Ursache. `hw2.csv` protokolliert Pegel, Hänger, Schlaf- und Ablehnungszähler.
 - Aufnahme nach dem Flashen ✓ (Nutzer). Akkubetrieb 15.–19.12. ✓: 3,7 Tage, ca. 10,5 mA, 0 Ablehnungen (`docs/laufzeit.md`, Messung 4).
+
+## App 0.7.9 (19.12.): Einkaufsliste und Kalender
+
+- `NoteActionParser` (transcribe/): Einkauf → Liste zum Abhaken (Häkchen in Tabelle `checks`, nur am Handy,
+  DB-Version 5) und „Als Liste teilen“; Termin/Erinnerung → „In Kalender: Di 15.12. 14:30“ öffnet die
+  Kalender-App vorausgefüllt (ohne Uhrzeit ganztägig, UTC-Mitternacht), ohne Kalender-App Hinweis statt Absturz.
+- Erkennung relativ zur Aufnahmezeit: „am 15.12.“, „20. Dezember“, „morgen“/„übermorgen“, „heute Morgen“ = heute,
+  Wochentage, „in zwei Wochen/Stunden“, „14.30 Uhr“, „14 Uhr 30“, „um drei Uhr nachmittags“. 13 Unit-Tests.
+- Grenzen: „Salz und Pfeffer“ → zwei Einträge; „halb drei“, „Viertel nach“ nicht erkannt.
+- Pixel ✓ (Nutzer, 19.12.). XCover noch 0.7.8 (nicht angesteckt).
