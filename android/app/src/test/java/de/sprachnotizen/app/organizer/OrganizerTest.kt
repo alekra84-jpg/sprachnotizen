@@ -31,13 +31,18 @@ class OrganizerTest {
         val expected = mapOf(
             "Äpfel" to ShoppingCategory.OBST, "Erdbeeren" to ShoppingCategory.OBST, "Wassermelone" to ShoppingCategory.OBST,
             "Zwei Gurken" to ShoppingCategory.GEMUESE, "Spinat" to ShoppingCategory.GEMUESE,
-            "Reis" to ShoppingCategory.NUDELN_REIS, "Haferflocken" to ShoppingCategory.NUDELN_REIS, "Olivenöl" to ShoppingCategory.NUDELN_REIS,
+            "Reis" to ShoppingCategory.NUDELN_REIS, "Haferflocken" to ShoppingCategory.NUDELN_REIS, "Olivenöl" to ShoppingCategory.OELE,
             "Dose Tomaten" to ShoppingCategory.KONSERVEN, "Passierte Tomaten" to ShoppingCategory.KONSERVEN,
             "Kichererbsen" to ShoppingCategory.KONSERVEN, "Mais" to ShoppingCategory.KONSERVEN, "Tomatenmark" to ShoppingCategory.KONSERVEN,
             "Apfelsaft" to ShoppingCategory.GETRAENKE, "Hafermilch" to ShoppingCategory.GETRAENKE, "Dose Cola" to ShoppingCategory.GETRAENKE,
             "Eistee" to ShoppingCategory.GETRAENKE, "Joghurt Erdbeere" to ShoppingCategory.KUEHLUNG, "Butter" to ShoppingCategory.KUEHLUNG,
             "Eis" to ShoppingCategory.TK, "Spinat TK" to ShoppingCategory.TK, "TK-Beeren" to ShoppingCategory.TK, "Erbsen" to ShoppingCategory.TK,
-            "Spülmittel" to ShoppingCategory.SONSTIGES, "Brot" to ShoppingCategory.SONSTIGES,
+            "Spülmittel" to ShoppingCategory.DROGERIE, "Essigreiniger" to ShoppingCategory.DROGERIE,
+            "Salz" to ShoppingCategory.GEWUERZE, "Paprikapulver" to ShoppingCategory.GEWUERZE, "Paprika" to ShoppingCategory.GEMUESE,
+            "Essig" to ShoppingCategory.OELE, "Kaffee" to ShoppingCategory.KAFFEE_TEE, "Grüner Tee" to ShoppingCategory.KAFFEE_TEE,
+            "Kaffeesahne" to ShoppingCategory.KUEHLUNG, "Katzenfutter" to ShoppingCategory.TIERBEDARF,
+            "Dose Katzenfutter" to ShoppingCategory.TIERBEDARF, "Studentenfutter" to ShoppingCategory.NUDELN_REIS,
+            "Hundert Gramm Käse" to ShoppingCategory.KUEHLUNG, "Brot" to ShoppingCategory.SONSTIGES,
         )
         assertEquals(expected, expected.mapValues { ShoppingCategoryMapper.categorize(it.key) })
     }
@@ -55,6 +60,30 @@ class OrganizerTest {
             assertEquals(l, ShoppingCategory.KUEHLUNG, ShoppingCategoryMapper.categorize(l, saved::get))
         assertEquals(ShoppingCategory.KONSERVEN, ShoppingCategoryMapper.categorize("Passierte Tomaten", saved::get))
         assertEquals(ShoppingCategory.TK, ShoppingCategoryMapper.categorize("TK Chunks", saved::get))
+    }
+
+    @Test fun teilenNachGeschaeftUndAbteilung() {
+        val all = listOf(
+            ShoppingItem("Brot", ShoppingCategory.SONSTIGES), ShoppingItem("Shampoo", ShoppingCategory.DROGERIE, stores = setOf(Store.DM)),
+            ShoppingItem("Eis", ShoppingCategory.TK, stores = setOf(Store.ALDI)), ShoppingItem("Äpfel", ShoppingCategory.OBST, stores = setOf(Store.ALDI)),
+            ShoppingItem("Birnen", ShoppingCategory.OBST, stores = setOf(Store.ALDI)),
+            ShoppingItem("Salz", ShoppingCategory.GEWUERZE, checked = true, stores = setOf(Store.PENNY)),
+        )
+        assertEquals("🛒 Aldi\nObst:\n• Äpfel\n• Birnen\nTiefkühl:\n• Eis\n\n🛒 DM\nDrogerie:\n• Shampoo\n\n🛒 Ohne Geschäft\nSonstiges:\n• Brot",
+            ShoppingRules.shareText(all))
+        assertEquals("Sonstiges:\n• Brot", ShoppingRules.shareText(all.take(1)))
+        // In mehreren Geschäften: bei jedem, mit Hinweis
+        val milk = listOf(ShoppingItem("Milch", ShoppingCategory.GETRAENKE, stores = setOf(Store.REWE, Store.ALDI)))
+        assertEquals("🛒 Aldi\nGetränke:\n• Milch (auch Rewe)\n\n🛒 Rewe\nGetränke:\n• Milch (auch Aldi)", ShoppingRules.shareText(milk))
+        assertEquals("🛒 Rewe\nGetränke:\n• Milch (auch Aldi)", ShoppingRules.shareText(milk, Store.REWE))
+    }
+
+    @Test fun geschaefteSpeichern() {
+        assertEquals("ALDI,REWE", Store.format(setOf(Store.REWE, Store.ALDI)))
+        assertEquals(setOf(Store.ALDI, Store.REWE), Store.parse("ALDI,REWE"))
+        assertEquals(setOf(Store.DM), Store.parse("DM"))   // so gespeichert von App 0.11.0
+        assertNull(Store.format(emptySet()))
+        assertTrue(Store.parse(null).isEmpty())
     }
 
     @Test fun abhakenUndAufraeumenNachFuenfMinuten() {
@@ -96,7 +125,7 @@ class OrganizerTest {
     @Test fun dtoHinUndZurueck() {
         val e = event(EventCategory.TERMIN, LocalDate.of(2026, 12, 24), 30, ms(2026, 12, 24, 15)).copy(id = 7, sourceNoteId = "n1")
         assertEquals(e, e.toDto().toEvent(e))
-        val i = ShoppingItem("Milch", ShoppingCategory.GETRAENKE, id = 3, sourceNoteId = "n2", createdAt = 5)
+        val i = ShoppingItem("Milch", ShoppingCategory.GETRAENKE, id = 3, sourceNoteId = "n2", createdAt = 5, stores = setOf(Store.REWE))
         assertEquals(i, i.toDto().toItem(i))
     }
 

@@ -39,8 +39,21 @@ data class CalendarEvent(
 
 /** Reihenfolge = Weg durch den Supermarkt, Tiefkühlware zuletzt. */
 enum class ShoppingCategory(val label: String) {
-    OBST("Obst"), GEMUESE("Gemüse"), NUDELN_REIS("Nudeln, Reis, Trockenwaren"), KONSERVEN("Konserven"),
-    GETRAENKE("Getränke"), KUEHLUNG("Kühlung"), TK("Tiefkühl"), SONSTIGES("Sonstiges")
+    OBST("Obst"), GEMUESE("Gemüse"), NUDELN_REIS("Nudeln, Reis, Trockenwaren"), GEWUERZE("Gewürze"), OELE("Öle"),
+    KONSERVEN("Konserven"), KAFFEE_TEE("Kaffee/Tee"), GETRAENKE("Getränke"), DROGERIE("Drogerie"),
+    TIERBEDARF("Tierbedarf"), KUEHLUNG("Kühlung"), TK("Tiefkühl"), SONSTIGES("Sonstiges")
+}
+
+/** Geschäfte der Kiste, in der Reihenfolge der Reiter */
+enum class Store(val label: String) {
+    ALDI("Aldi"), KAUFLAND("Kaufland"), ROSSMANN("Rossmann"), REWE("Rewe"), KONSUM("Konsum"), DM("DM"),
+    LIDL("Lidl"), GOASIA("GoAsia"), PENNY("Penny");
+
+    companion object {
+        /** In der Datenbank durch Komma getrennt; ein einzelner Name (App 0.11.0) passt ebenso */
+        fun parse(s: String?): Set<Store> = s.orEmpty().split(',').filter { it.isNotEmpty() }.map(::valueOf).toSet()
+        fun format(stores: Set<Store>): String? = stores.sorted().joinToString(",") { it.name }.ifEmpty { null }
+    }
 }
 
 data class ShoppingItem(
@@ -55,6 +68,8 @@ data class ShoppingItem(
     val updatedAt: Long = 0,
     val deleted: Boolean = false,
     val deletedAtMillis: Long? = null,
+    /** Geschäfte, in denen es das gibt; leer = noch nicht zugeordnet. Einmal abgehakt ist überall erledigt. */
+    val stores: Set<Store> = emptySet(),
 )
 
 /** Neuer Änderungszeitpunkt: jetzt, aber immer später als der vorige (auch wenn die Uhr zurückgestellt wurde). */

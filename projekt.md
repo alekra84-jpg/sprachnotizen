@@ -1,6 +1,6 @@
 # Projekt „Sprachnotizen“
 
-Stand: 20.12.2026 · Firmware 0.7.4 · App 0.10.5 (Privathandy) / 0.7.8 (Arbeitshandy)
+Stand: 20.12.2026 · Firmware 0.7.4 · App 0.11.3 (Privathandy) / 0.7.8 (Arbeitshandy)
 
 ## 1. Worum es geht
 
@@ -32,7 +32,7 @@ Rekorder ──Audio (USB / Bluetooth)──► Handy ──Whisper──► Tex
 | Gerät | Rolle | Stand |
 |---|---|---|
 | Waveshare ESP32-S3-Touch-AMOLED-2.16 (Akku 1000 mAh, SD-Karte) | Rekorder | Firmware 0.7.4 |
-| Pixel 8 Pro (Android 17) | Profil Privat | App 0.10.5 |
+| Pixel 8 Pro (Android 17) | Profil Privat | App 0.11.3 |
 | Galaxy XCover 4s (Android 11) | Profil Arbeit | App 0.7.8 |
 
 Tasten am Rekorder: links Taste 1 (BOOT), Mitte PWR, rechts Key3 (Aufnahme). Pinbelegung: [docs/hardware.md](docs/hardware.md).
@@ -63,8 +63,10 @@ Tasten am Rekorder: links Taste 1 (BOOT), Mitte PWR, rechts Key3 (Aufnahme). Pin
 - **Kalender:** Tag, Woche, Monat, Jahr mit Wischen. Geburtstag, Urlaub, Jahrestag und Termin in eigenen Farben, mit
   Erinnerungen. Termine aus Notizen kommen als Entwurf und erinnern erst nach dem Bestätigen.
 - **Google-Termine:** einblendbar (Standard: aus), Kalender einzeln wählbar.
-- **Kiste:** Einkäufe nach acht Abteilungen in der Reihenfolge des Wegs durch den Markt. Die Abteilung ist beim
+- **Kiste:** Einkäufe nach 13 Abteilungen in der Reihenfolge des Wegs durch den Markt. Die Abteilung ist beim
   Eingeben wählbar und wird gemerkt. Abgehaktes verschwindet nach 5 Minuten.
+- **Geschäfte:** Reiter für Aldi, Kaufland, Rossmann, Rewe, Konsum, DM, Lidl, GoAsia und Penny. Ein Artikel kann zu
+  mehreren gehören und ist einmal abgehakt überall erledigt. „Teilen“ sortiert nach Geschäft und Abteilung.
 - **Widget „Termine und Kiste“:** die nächsten zwei Termine und offene Einkäufe unter Abteilungs-Überschriften,
   Abhaken direkt im Widget, Hintergrund 60 % deckend.
 
@@ -85,7 +87,7 @@ Pakete der App:
 | `usb`, `ble`, `proto`, `sync` | Verbindung, Protokoll und Ablauf des Abgleichs |
 | `whisper`, `transcribe` | Umwandlung, Kategorien, Erkennen von Einkäufen und Terminen |
 | `data` | Notizen (`notes.db`, Version 5) und Einstellungen |
-| `organizer` | Kalender, Kiste, Erinnerungen (`organizer.db`, Version 3) |
+| `organizer` | Kalender, Kiste, Erinnerungen (`organizer.db`, Version 4) |
 | `widget`, `ui` | Startbildschirm-Widget und Oberfläche |
 
 **Technik:** ESP-IDF 5.5.2 und LVGL 9.6; Kotlin, Jetpack Compose, WorkManager, Glance 1.2.0, SQLite ohne Room; ab Android 8.
@@ -109,7 +111,7 @@ wenn der Text angekommen ist. Einzelheiten: [docs/protocol.md](docs/protocol.md)
 | 7 | Stromsparen | 3,7 Tage je Ladung, ca. 10,5 mA; Anforderung 2 Arbeitstage erfüllt, Fernziel unter 4 mA offen |
 | – | Kalender, Kiste, Google-Termine, Widget | ✓ auf dem Pixel |
 
-App 0.10.5: 88 Unit-Tests bestanden. Messungen: [docs/laufzeit.md](docs/laufzeit.md).
+App 0.11.3: 91 Unit-Tests bestanden. Messungen: [docs/laufzeit.md](docs/laufzeit.md).
 
 ## 7. Bauen und Installieren
 

@@ -159,3 +159,30 @@ Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, �
 
 - Hintergrund 60 % deckend (80 % in 0.10.4 war dem Nutzer zu wenig durchsichtig), Trennlinie und graue Schrift heller.
 - 88 Unit-Tests ✓. Pixel 20.12.: installiert ✓. Aussehen vom Nutzer bestätigt ✓.
+
+## App 0.11.0: Geschäfte und neue Abteilungen in der Kiste
+
+- Neue Abteilungen: Gewürze, Öle, Kaffee/Tee, Drogerie, Tierbedarf, mit automatischer Erkennung. Gemerkte Korrekturen haben weiter Vorrang.
+- Reiter: Alle, Ohne Geschäft, Aldi, Kaufland, Rossmann, Rewe, Konsum, DM, Lidl, GoAsia, Penny. „Verschieben“: Einträge markieren, Geschäft antippen;
+  einzeln auch über ⋮. Eingaben in einem Geschäfts-Reiter landen gleich dort.
+- „Teilen“ sortiert nach Geschäft und Abteilung; in einem Geschäfts-Reiter nur dieses Geschäft.
+- `organizer.db` Version 4 (Spalte `store`). Das Widget gruppiert weiter nur nach Abteilung.
+- 89 Unit-Tests ✓. Pixel 20.12.: installiert, `OrganizerDbTest` 9/9 ✓, Datenbank auf Version 4, alle Einträge und Termine erhalten ✓, Reiter und Verschieben-Ansicht sichtbar ✓. Offen (Nutzer): Verschieben und Teilen mit echten Einträgen.
+
+## App 0.11.1: „Alle“ nur nach Abteilung
+
+- Nutzer: In 0.11.0 war dieselbe Abteilung in „Alle“ über die Geschäfte verteilt. Jetzt eine Gruppe je Abteilung, das Geschäft
+  steht klein hinter dem Eintrag. Geschäfts-Reiter und „Teilen“ (nach Geschäft und Abteilung) unverändert.
+- 89 Unit-Tests ✓. Pixel 20.12.: installiert ✓, Zuordnungen erhalten ✓, Geschäft hinter dem Eintrag sichtbar ✓. Offen (Nutzer): Eindruck, Teilen.
+
+## App 0.11.2: Uhrzeit direkt nach dem Datum
+
+- „23.12.16 Uhr“ (Whisper lässt das Komma weg) wurde als Jahr 2016 gelesen, jetzt als 23.12. um 16 Uhr. Echte Jahreszahlen bleiben.
+- 90 Unit-Tests ✓. Pixel: nur zusammen mit 0.11.3 installiert. Offen (Nutzer): mit echter Notiz.
+
+## App 0.11.3: Ein Artikel in mehreren Geschäften (enthält 0.11.2)
+
+- „Zuordnen“ (vorher „Verschieben“): Einträge markieren, ein oder mehrere Geschäfte wählen, „Übernehmen“; einzeln auch über ⋮.
+- Der Eintrag bleibt einer: Er erscheint in jedem seiner Reiter, einmal abgehakt ist er überall erledigt. „Teilen“ nennt ihn bei jedem Geschäft mit „(auch …)“.
+- Datenbank weiter Version 4, Spalte `store` enthält die Geschäfte durch Komma getrennt.
+- 91 Unit-Tests ✓. Pixel 20.12.: installiert, `OrganizerDbTest` 9/9 ✓, Einträge, Termine und Zuordnungen erhalten ✓. Vom Nutzer bestätigt ✓.

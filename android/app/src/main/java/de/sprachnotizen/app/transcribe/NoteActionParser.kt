@@ -66,7 +66,9 @@ object NoteActionParser {
     private val WEEKDAYS = Regex("""\b(?:am\s+|nächsten\s+|kommenden\s+)?(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag)\b""", I)
 
     // „15.12.“, „15.12.2026“, „15. 12. 26“ – nicht direkt nach „um“ (das wäre eine Uhrzeit wie „um 10.12.“)
-    private val DATE_NUM = Regex("""(?<!um\s)\b(?:am\s+|den\s+)?(\d{1,2})\.\s?(\d{1,2})\.(\d{4}|\d{2})?(?!\d)""", I)
+    // Whisper schreibt „23.12., 16 Uhr“ auch als „23.12.16 Uhr“: Dann ist die letzte Zahl die Uhrzeit, nicht das Jahr
+    private const val CLOCK = """(?:\s*uhr|[:.]\d{2}(?!\d))"""
+    private val DATE_NUM = Regex("""(?<!um\s)\b(?:am\s+|den\s+)?(\d{1,2})\.\s?(\d{1,2})\.(?:(\d{4}|\d{2}(?!$CLOCK))(?!\d)|(?=\d{1,2}$CLOCK)|(?!\d))""", I)
     // „15. Dezember“, „am 3. März 2027“
     private val DATE_WORD = Regex("""\b(?:am\s+|den\s+)?(\d{1,2})\.?\s+(${MONTHS.joinToString("|")})(?:\s+(\d{4}))?\b""", I)
 

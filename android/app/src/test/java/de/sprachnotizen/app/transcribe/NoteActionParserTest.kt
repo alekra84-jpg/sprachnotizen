@@ -33,6 +33,22 @@ class NoteActionParserTest {
         assertEquals("Zahnarzt", e.title)
     }
 
+    /** Whisper lässt zwischen Datum und Uhrzeit gern das Komma weg */
+    @Test fun uhrzeitDirektNachDemDatum() {
+        assertEquals(at(23, 12, 16), ev("23.12.16 Uhr, MRT.").start)
+        assertEquals("MRT", ev("23.12.16 Uhr, MRT.").title)
+        val e = ev("23.12.11 Uhr beim Orthopäden.")
+        assertEquals(at(23, 12, 11), e.start)
+        assertTrue(e.hasTime)
+        assertEquals(at(23, 12, 9), ev("MRT am 23.12.9 Uhr").start)
+        assertEquals(at(23, 12, 16, 30), ev("MRT am 23.12.16:30 Uhr").start)
+        assertEquals(at(23, 12, 16, 30), ev("MRT am 23.12.16.30 Uhr").start)
+        // Echte Jahreszahlen bleiben Jahreszahlen
+        assertEquals(at(23, 12, 16, y = 2027), ev("MRT am 23.12.27 um 16 Uhr").start)
+        assertEquals(at(23, 12, 16, y = 2027), ev("MRT am 23.12.2027 16 Uhr").start)
+        assertEquals(LocalDate.of(2027, 12, 23), ev("MRT am 23.12.27.").start.toLocalDate())
+    }
+
     @Test fun datumVergangenGiltNaechstesJahr() {
         assertEquals(LocalDate.of(2027, 1, 3), ev("Steuer am 3.1.").start.toLocalDate())
         assertEquals(LocalDate.of(2027, 12, 1), ev("Steuer am 1.12.").start.toLocalDate())

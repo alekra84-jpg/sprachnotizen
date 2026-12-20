@@ -22,14 +22,17 @@ interface ShoppingRepository {
     /**
      * Neue Einträge; was schon offen ist, wird ausgelassen. Liefert die Anzahl. Ohne [category] wird die Abteilung
      * automatisch bestimmt, sonst gilt die gewählte und wird gemerkt (auch für schon offene gleiche Einträge).
+     * Mit [store] kommt das Geschäft dazu, auch bei gleichen Einträgen, die schon offen sind.
      */
-    fun addLabels(labels: List<String>, sourceNoteId: String? = null, category: ShoppingCategory? = null): Int
+    fun addLabels(labels: List<String>, sourceNoteId: String? = null, category: ShoppingCategory? = null, store: Store? = null): Int
     /** Abteilung, die ein neuer Eintrag automatisch bekäme */
     fun suggest(label: String): ShoppingCategory
     fun upsertItem(i: ShoppingItem)
     fun setChecked(syncId: String, checked: Boolean)
     /** Abteilung ändern und für künftige Einkäufe merken */
     fun setCategory(syncId: String, category: ShoppingCategory)
+    /** Geschäfte hinzufügen und entfernen; die übrigen Zuordnungen bleiben */
+    fun changeStores(syncIds: Set<String>, add: Set<Store>, remove: Set<Store>)
     fun softDeleteItem(syncId: String)
     /** Löscht Abgehaktes: nur Abgelaufenes (5 Minuten) oder mit [all] alles */
     fun clearChecked(all: Boolean = false)
@@ -73,7 +76,8 @@ class SqliteShoppingRepository(
 
     override fun suggest(label: String) = ShoppingCategoryMapper.categorize(label, db::override)
 
-    override fun addLabels(labels: List<String>, sourceNoteId: String?, category: ShoppingCategory?): Int {
+    override fun addLabels(labels: List<String>, sourceNoteId: String?, category: ShoppingCategory?, store: Store?): Int {
+        var moved = false
         val added = db.transaction {
             val t = now()
             val open = active()
@@ -83,11 +87,17 @@ class SqliteShoppingRepository(
                 for (i in open) if (!i.checked && i.category != category && ShoppingCategoryMapper.overrideKey(i.label) in keys)
                     db.save(i.copy(category = category, updatedAt = stamp(i.updatedAt, t)))
             }
+            val wanted = labels.map(ShoppingRules::normalize).toSet()
+            if (store != null) for (i in active()) if (!i.checked && store !in i.stores && ShoppingRules.normalize(i.label) in wanted) {
+                db.save(i.copy(stores = i.stores + store, updatedAt = stamp(i.updatedAt, t)))
+                moved = true
+            }
             val new = ShoppingRules.newLabels(open, labels)
-            for (l in new) db.save(ShoppingItem(l, category ?: suggest(l), sourceNoteId = sourceNoteId, createdAt = t, updatedAt = t))
+            for (l in new) db.save(ShoppingItem(l, category ?: suggest(l), sourceNoteId = sourceNoteId, createdAt = t, updatedAt = t,
+                stores = setOfNotNull(store)))
             new.size
         }
-        if (added > 0 || category != null) notifyChanged()
+        if (added > 0 || moved || category != null) notifyChanged()
         return added
     }
 
@@ -103,6 +113,16 @@ class SqliteShoppingRepository(
     override fun setCategory(syncId: String, category: ShoppingCategory) = change(syncId) {
         db.setOverride(ShoppingCategoryMapper.overrideKey(it.label), category, now())
         it.copy(category = category, updatedAt = stamp(it.updatedAt, now()))
+    }
+
+    override fun changeStores(syncIds: Set<String>, add: Set<Store>, remove: Set<Store>) {
+        val t = now()
+        val changes = active().filter { it.syncId in syncIds }.mapNotNull { i ->
+            (i.stores - remove + add).takeIf { it != i.stores }?.let { i.copy(stores = it, updatedAt = stamp(i.updatedAt, t)) }
+        }
+        if (changes.isEmpty()) return
+        db.transaction { for (i in changes) db.save(i) }
+        notifyChanged()
     }
 
     override fun softDeleteItem(syncId: String) = change(syncId) { ShoppingRules.softDelete(it, now()) }
@@ -167,7 +187,7 @@ fun EventDto.toEvent(old: CalendarEvent?): CalendarEvent {
 }
 
 fun ShoppingItem.toDto() = ShoppingItemDto(syncId, updatedAt, deleted, deletedAtMillis, label, category.name, checked,
-    checkedAtMillis, createdAt)
+    checkedAtMillis, createdAt, Store.format(stores))
 
 fun ShoppingItemDto.toItem(old: ShoppingItem?) = ShoppingItem(label, ShoppingCategory.valueOf(category), checked,
-    checkedAtMillis, old?.sourceNoteId, createdAt, old?.id ?: 0, syncId, updatedAt, deleted, deletedAtMillis)
+    checkedAtMillis, old?.sourceNoteId, createdAt, old?.id ?: 0, syncId, updatedAt, deleted, deletedAtMillis, Store.parse(stores))

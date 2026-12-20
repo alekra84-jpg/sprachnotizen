@@ -16,6 +16,7 @@ data class EventDto(
 data class ShoppingItemDto(
     override val syncId: String, override val updatedAt: Long, override val deleted: Boolean, val deletedAtMillis: Long?,
     val label: String, val category: String, val checked: Boolean, val checkedAtMillis: Long?, val createdAt: Long,
+    val stores: String? = null,
 ) : Syncable
 
 data class SyncPayload(val events: List<EventDto> = emptyList(), val items: List<ShoppingItemDto> = emptyList())

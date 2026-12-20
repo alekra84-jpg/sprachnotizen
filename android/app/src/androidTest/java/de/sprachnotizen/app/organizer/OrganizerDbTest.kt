@@ -57,9 +57,25 @@ class OrganizerDbTest {
         assertEquals(2, active().count { it.category == ShoppingCategory.KUEHLUNG })
     }
 
-    /** Datenbanken aus 0.9.0 (Version 1) und 0.10.0 (Version 2) öffnen: Einträge bleiben erhalten */
+    @Test fun geschaefteZuordnen() {
+        shopping.addLabels(listOf("Milch", "Brot", "Eier"))
+        val (milk, bread) = active().sortedBy { it.id }
+        shopping.changeStores(setOf(milk.syncId, bread.syncId), setOf(Store.ALDI, Store.REWE), emptySet())
+        assertEquals(2, active().count { it.stores == setOf(Store.ALDI, Store.REWE) })
+        shopping.changeStores(setOf(bread.syncId), emptySet(), setOf(Store.ALDI))
+        assertEquals(setOf(Store.REWE), active().single { it.label == "Brot" }.stores)
+        // Gleicher Eintrag in einem weiteren Geschäft: kein zweiter Eintrag, das Geschäft kommt dazu
+        assertEquals(0, shopping.addLabels(listOf("milch"), store = Store.DM))
+        assertEquals(setOf(Store.ALDI, Store.REWE, Store.DM), active().single { it.label == "Milch" }.stores)
+        assertEquals(1, shopping.addLabels(listOf("Seife"), store = Store.DM))
+        assertEquals(4, active().size)
+    }
+
+    /** Datenbanken aus 0.9.0 (Version 1) und 0.10.0 (Version 2) und 0.10.5 (Version 3) öffnen: Einträge bleiben erhalten */
     @Test fun aktualisierungVonVersion1() = upgradeFrom(1) {}
     @Test fun aktualisierungVonVersion2() = upgradeFrom(2) { it.execSQL("CREATE TABLE alexa_links (sync_id TEXT PRIMARY KEY)") }
+
+    @Test fun aktualisierungVonVersion3() = upgradeFrom(3) {}
 
     private fun upgradeFrom(version: Int, prepare: (android.database.sqlite.SQLiteDatabase) -> Unit) {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
@@ -68,12 +84,14 @@ class OrganizerDbTest {
         try {
             OrganizerDb(ctx, name).use { d ->
                 SqliteShoppingRepository(d, { clock }).addLabels(listOf("Milch"))
+                d.writableDatabase.execSQL("ALTER TABLE shopping_items DROP COLUMN store")
                 prepare(d.writableDatabase)
                 d.writableDatabase.version = version
             }
             OrganizerDb(ctx, name).use { d ->
                 assertEquals(listOf("Milch"), d.items("deleted = 0").map { it.label })
-                assertEquals(3, d.readableDatabase.version)
+                assertTrue(d.items("deleted = 0").single().stores.isEmpty())
+                assertEquals(4, d.readableDatabase.version)
                 d.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE name = 'alexa_links'", null).use { assertEquals(0, it.count) }
             }
         } finally { ctx.deleteDatabase(name) }

@@ -23,6 +23,27 @@ object ShoppingRules {
     fun softDelete(i: ShoppingItem, now: Long) =
         i.copy(deleted = true, deletedAtMillis = now, updatedAt = stamp(i.updatedAt, now))
 
-    fun shareText(items: List<ShoppingItem>) =
-        items.filter { !it.deleted && !it.checked }.sortedBy { it.category.ordinal }.joinToString("\n") { "• ${it.label}" }
+    fun byCategory(items: List<ShoppingItem>) = items.groupBy { it.category }.toList().sortedBy { it.first.ordinal }
+
+    /**
+     * Offenes nach Geschäft und darin nach Abteilung, ohne Geschäft zuletzt; mit [only] nur dieses eine Geschäft.
+     * Was es in mehreren Geschäften gibt, steht bei jedem, mit Hinweis auf die anderen (damit es nicht doppelt gekauft wird).
+     * Überschriften für Geschäfte nur, wenn überhaupt etwas zugeordnet ist.
+     */
+    fun shareText(items: List<ShoppingItem>, only: Store? = null): String {
+        val open = items.filter { !it.deleted && !it.checked }
+        val groups = (if (only != null) listOf(only) else Store.entries + null)
+            .map { s -> s to open.filter { if (s == null) it.stores.isEmpty() else s in it.stores } }
+            .filter { it.second.isNotEmpty() }
+        val named = groups.any { it.first != null }
+        return groups.joinToString("\n\n") { (s, list) ->
+            val parts = byCategory(list).map { (cat, l) ->
+                "${cat.label}:\n" + l.joinToString("\n") { i ->
+                    val others = (i.stores - setOfNotNull(s)).sorted()
+                    "• ${i.label}" + if (others.isEmpty()) "" else " (auch ${others.joinToString { it.label }})"
+                }
+            }
+            ((if (named) listOf("🛒 ${s?.label ?: "Ohne Geschäft"}") else emptyList()) + parts).joinToString("\n")
+        }
+    }
 }

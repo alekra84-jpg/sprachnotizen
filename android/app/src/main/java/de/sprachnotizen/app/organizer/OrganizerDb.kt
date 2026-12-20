@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.time.LocalDate
 
 /** Eigene Datei, getrennt von den Notizen (notes.db). [name] null = nur im Speicher (Tests). */
-class OrganizerDb(ctx: Context, name: String? = "organizer.db") : SQLiteOpenHelper(ctx, name, null, 3) {
+class OrganizerDb(ctx: Context, name: String? = "organizer.db") : SQLiteOpenHelper(ctx, name, null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         val sync = "id INTEGER PRIMARY KEY AUTOINCREMENT, sync_id TEXT NOT NULL UNIQUE, updated_at INTEGER NOT NULL, " +
@@ -17,7 +17,7 @@ class OrganizerDb(ctx: Context, name: String? = "organizer.db") : SQLiteOpenHelp
             "start_date INTEGER NOT NULL, end_date INTEGER NOT NULL, start_ms INTEGER, end_ms INTEGER, " +
             "reminder_min INTEGER, status TEXT NOT NULL)")
         db.execSQL("CREATE TABLE shopping_items ($sync, label TEXT NOT NULL, category TEXT NOT NULL, " +
-            "checked INTEGER NOT NULL DEFAULT 0, checked_at INTEGER, created_at INTEGER NOT NULL)")
+            "checked INTEGER NOT NULL DEFAULT 0, checked_at INTEGER, created_at INTEGER NOT NULL, store TEXT)")
         db.execSQL("CREATE TABLE shopping_category_overrides (label TEXT PRIMARY KEY, category TEXT NOT NULL, updated_at INTEGER NOT NULL)")
         // Schon übernommene Notizen: Verworfenes und Neu-Umgewandeltes kommt nicht noch einmal
         db.execSQL("CREATE TABLE imported_notes (note_id TEXT PRIMARY KEY)")
@@ -26,6 +26,7 @@ class OrganizerDb(ctx: Context, name: String? = "organizer.db") : SQLiteOpenHelp
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // Version 2 gab es nur in App 0.10.0 (Alexa-Abgleich, wieder entfernt)
         db.execSQL("DROP TABLE IF EXISTS alexa_links")
+        if (oldVersion < 4) db.execSQL("ALTER TABLE shopping_items ADD COLUMN store TEXT")   // App 0.11.0: Geschäfte
     }
 
     fun <T> transaction(f: () -> T): T {
@@ -82,6 +83,7 @@ class OrganizerDb(ctx: Context, name: String? = "organizer.db") : SQLiteOpenHelp
                     sourceNoteId = c.strOrNull("source_note_id"), label = c.str("label"),
                     category = ShoppingCategory.valueOf(c.str("category")), checked = c.long("checked") != 0L,
                     checkedAtMillis = c.longOrNull("checked_at"), createdAt = c.long("created_at"),
+                    stores = Store.parse(c.strOrNull("store")),
                 ))
             }
         }
@@ -90,6 +92,7 @@ class OrganizerDb(ctx: Context, name: String? = "organizer.db") : SQLiteOpenHelp
         put("updated_at", i.updatedAt); put("deleted", i.deleted); put("deleted_at", i.deletedAtMillis)
         put("source_note_id", i.sourceNoteId); put("label", i.label); put("category", i.category.name)
         put("checked", i.checked); put("checked_at", i.checkedAtMillis); put("created_at", i.createdAt)
+        put("store", Store.format(i.stores))
     })
 
     private fun save(table: String, syncId: String, v: ContentValues) {
