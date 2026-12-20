@@ -141,7 +141,7 @@ Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, �
 - Abhaken direkt im Widget; Sprung in Kalender bzw. Kiste; im Profil Arbeit keine Daten.
 - Kein regelmäßiger Timer: Aktualisierung bei Änderungen in App und Kalender-Speicher, dazu ein Alarm (ohne Aufwecken)
   für Terminende, Mitternacht oder Ablauf der 5 Minuten.
-- 88 Unit-Tests ✓. Pixel 20.12.: installiert, beide Sprungziele ✓, Widget platziert, Alarm (0:00 Uhr) und Kalender-Auslöser angemeldet, keine Fehler im Protokoll ✓. Vom Nutzer bestätigt ✓; Abhaken im Widget noch einmal mit gefüllter Kiste prüfen (laut Datenbank war sie seit 0.9.0 leer).
+- 88 Unit-Tests ✓. Pixel 20.12.: installiert, beide Sprungziele ✓, Widget platziert, Alarm (0:00 Uhr) und Kalender-Auslöser angemeldet, keine Fehler im Protokoll ✓. Vom Nutzer bestätigt ✓, Abhaken im Widget mit echtem Eintrag ebenfalls ✓ (0.10.1).
 
 ## App 0.10.1: Alexa-Abgleich wieder entfernt
 
@@ -149,3 +149,13 @@ Seriell (`python release/serial_log.py`): „Bluetooth an“, „verbunden“, �
   und Amazon anderen Apps seit 1.7.2024 keinen direkten Zugang zur Einkaufsliste gibt. Die App ist wieder offline.
 - organizer.db Version 3 löscht nur die leere Tabelle `alexa_links` aus 0.10.0.
 - 88 Unit-Tests ✓. Pixel 20.12.: installiert, `OrganizerDbTest` 7/7 ✓, Einträge und Termine erhalten, Widget noch eingerichtet ✓.
+
+## App 0.10.3: Abteilungen im Widget
+
+- Überschriften je Abteilung wie in der App (0.10.2 zeigte sie rechts neben dem Eintrag, Nutzer wollte Überschriften).
+- 88 Unit-Tests ✓. Pixel 20.12.: installiert ✓. Aussehen vom Nutzer bestätigt ✓.
+
+## App 0.10.5: Widget durchsichtig
+
+- Hintergrund 60 % deckend (80 % in 0.10.4 war dem Nutzer zu wenig durchsichtig), Trennlinie und graue Schrift heller.
+- 88 Unit-Tests ✓. Pixel 20.12.: installiert ✓. Aussehen vom Nutzer bestätigt ✓.

@@ -48,14 +48,19 @@ import de.sprachnotizen.app.organizer.Organizer
 import de.sprachnotizen.app.organizer.ShoppingItem
 import de.sprachnotizen.app.organizer.WidgetRules
 import de.sprachnotizen.app.ui.MainActivity
+import de.sprachnotizen.app.ui.PRIVATE
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 private val WHITE = ColorProvider(Color.White)
-private val DIM = ColorProvider(Color(0xFFA8A8A8))
+private val DIM = ColorProvider(Color(0xFFD0D0D0))
+/** 60 % deckend, das Hintergrundbild scheint durch; dafür ist das Grau hier heller als in der App */
+private val BACKGROUND = ColorProvider(Color.Black.copy(alpha = 0.6f))
+private val ACCENT = ColorProvider(PRIVATE)
 private val EVENT_ROW = 28.dp
 private val ITEM_ROW = 36.dp
+private val HEAD_ROW = 22.dp
 
 /** Startbildschirm: die nächsten zwei Termine und die offene Einkaufsliste. Liest nur lokal. */
 class OrganizerWidget : GlanceAppWidget() {
@@ -74,7 +79,7 @@ class OrganizerWidget : GlanceAppWidget() {
     @Composable
     private fun Content(d: OrganizerWidgets.Data) {
         val ctx = LocalContext.current
-        val box = GlanceModifier.fillMaxSize().background(ColorProvider(Color.Black)).cornerRadius(20.dp).padding(horizontal = 12.dp, vertical = 10.dp)
+        val box = GlanceModifier.fillMaxSize().background(BACKGROUND).cornerRadius(20.dp).padding(horizontal = 12.dp, vertical = 10.dp)
         if (!d.enabled) {
             Box(box.clickable(actionStartActivity(Intent(ctx, MainActivity::class.java))), contentAlignment = Alignment.Center) {
                 Text("Nur im Profil Privat verfügbar", style = TextStyle(color = DIM, fontSize = 15.sp))
@@ -94,18 +99,29 @@ class OrganizerWidget : GlanceAppWidget() {
                 }
             }
             Spacer(GlanceModifier.height(4.dp))
-            Box(GlanceModifier.fillMaxWidth().height(1.dp).background(ColorProvider(Color(0xFF404040)))) {}
+            Box(GlanceModifier.fillMaxWidth().height(1.dp).background(ColorProvider(Color.White.copy(alpha = 0.3f)))) {}
             Spacer(GlanceModifier.height(4.dp))
-            // So viele Zeilen, wie in die gewählte Größe passen; Glance erlaubt höchstens zehn Kinder je Spalte
+            // So viel, wie in die gewählte Größe passt; Glance erlaubt höchstens zehn Kinder je Spalte
             val free = LocalSize.current.height - 29.dp - EVENT_ROW * maxOf(1, d.events.size)
-            val rows = WidgetRules.rows(d.items, (free / ITEM_ROW).toInt().coerceIn(1, 9))
+            val lines = WidgetRules.lines(d.items, free.value, ITEM_ROW.value, HEAD_ROW.value)
             Column(GlanceModifier.fillMaxWidth().defaultWeight().clickable(open(ctx, MainActivity.EXTRA_BOX))) {
-                if (rows.items.isEmpty() && rows.more == 0) Line("Die Kiste ist leer")
-                for (i in rows.items) ItemRow(i)
-                if (rows.more > 0) Line(if (rows.items.isEmpty()) "${rows.more} Einkäufe offen" else "+ ${rows.more} weitere")
+                if (lines.isEmpty()) Line("Die Kiste ist leer")
+                for (part in lines.chunked(10).take(10)) Column(GlanceModifier.fillMaxWidth()) {
+                    for (l in part) when (l) {
+                        is WidgetRules.Line.Header -> Heading(l.text, if (l.text == "Abgehakt") DIM else ACCENT)
+                        is WidgetRules.Line.Item -> ItemRow(l.item)
+                        is WidgetRules.Line.More -> Heading(if (lines.size == 1) "${l.count} Einkäufe offen" else "+ ${l.count} weitere", DIM)
+                    }
+                }
             }
         }
     }
+
+    @Composable
+    private fun Heading(text: String, color: ColorProvider) =
+        Row(GlanceModifier.fillMaxWidth().height(HEAD_ROW), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = TextStyle(color = color, fontSize = 14.sp), maxLines = 1)
+        }
 
     @Composable
     private fun Line(text: String) = Row(GlanceModifier.fillMaxWidth().height(EVENT_ROW), verticalAlignment = Alignment.CenterVertically) {

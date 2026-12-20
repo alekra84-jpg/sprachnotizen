@@ -275,14 +275,25 @@ class OrganizerTest {
     }
 
     @Test fun widgetZeilenDerKiste() {
-        val items = listOf(ShoppingItem("Eis", ShoppingCategory.TK), ShoppingItem("Äpfel", ShoppingCategory.OBST),
+        val items = listOf(ShoppingItem("Eis", ShoppingCategory.TK), ShoppingItem("Äpfel", ShoppingCategory.OBST), ShoppingItem("Birnen", ShoppingCategory.OBST),
             ShoppingItem("Milch", ShoppingCategory.GETRAENKE), ShoppingItem("Reis", ShoppingCategory.NUDELN_REIS, checked = true, checkedAtMillis = 5))
-        assertEquals(listOf("Äpfel", "Milch", "Eis"), WidgetRules.rows(items, 3).items.map { it.label })
-        assertEquals(listOf("Äpfel", "Milch", "Eis", "Reis"), WidgetRules.rows(items, 6).items.map { it.label })
-        val few = WidgetRules.rows(items, 2)
-        assertEquals(listOf("Äpfel"), few.items.map { it.label })
-        assertEquals(2, few.more)
-        assertEquals(3, WidgetRules.rows(items, 1).more)
+        fun show(free: Int): String = WidgetRules.lines(items, free.toFloat(), 36f, 22f).joinToString(" ") {
+            when (it) {
+                is WidgetRules.Line.Header -> "[${it.text}]"
+                is WidgetRules.Line.Item -> it.item.label
+                is WidgetRules.Line.More -> "+${it.count}"
+            }
+        }
+        val all = "[Obst] Äpfel Birnen [Getränke] Milch [Tiefkühl] Eis"   // 4 × 36 + 3 × 22 = 210
+        assertEquals(all, show(210))
+        assertEquals(all, show(267))
+        assertEquals("$all [Abgehakt] Reis", show(268))
+        assertEquals("[Obst] Äpfel Birnen [Getränke] Milch +1", show(209))
+        assertEquals("[Obst] Äpfel Birnen +2", show(116))
+        assertEquals("[Obst] Äpfel +3", show(80))
+        assertEquals("+4", show(79))
+        assertEquals("+4", show(0))
+        assertTrue(WidgetRules.lines(emptyList(), 200f, 36f, 22f).isEmpty())
     }
 
     @Test fun widgetNaechsteAktualisierung() {

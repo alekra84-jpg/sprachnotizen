@@ -49,16 +49,33 @@ object WidgetRules {
         return if (e.time == null) day else "$day ${e.time}"
     }
 
-    /** Zeilen der Kiste: Offenes nach Abteilung; nur wenn Platz bleibt, auch frisch Abgehaktes (zum Zurücknehmen). */
-    data class Rows(val items: List<ShoppingItem>, val more: Int)
+    /** Eine Zeile der Kiste im Widget */
+    sealed interface Line {
+        data class Header(val text: String) : Line
+        data class Item(val item: ShoppingItem) : Line
+        data class More(val count: Int) : Line
+    }
 
-    fun rows(items: List<ShoppingItem>, lines: Int): Rows {
+    /**
+     * Offenes unter der Überschrift seiner Abteilung, so viel in [free] passt, sonst „+ X weitere“. Nur wenn danach
+     * noch Platz ist, auch frisch Abgehaktes (zum Zurücknehmen). Höhen in dp: [row] je Eintrag, [head] je Überschrift
+     * und für „+ X weitere“.
+     */
+    fun lines(items: List<ShoppingItem>, free: Float, row: Float, head: Float): List<Line> {
         val active = items.filter { !it.deleted }
         val open = active.filter { !it.checked }.sortedBy { it.category.ordinal }
-        val n = lines.coerceAtLeast(1)
-        // „+ X weitere“ braucht selbst eine Zeile
-        if (open.size > n) return (n - 1).let { Rows(open.take(it), open.size - it) }
-        return Rows((open + active.filter { it.checked }.sortedByDescending { it.checkedAtMillis }).take(n), 0)
+        fun height(n: Int) = n * row + open.take(n).distinctBy { it.category }.size * head + if (n < open.size) head else 0f
+        val n = (open.size downTo 1).firstOrNull { height(it) <= free } ?: 0
+        return buildList {
+            for ((cat, group) in open.take(n).groupBy { it.category }) {
+                add(Line.Header(cat.label))
+                for (i in group) add(Line.Item(i))
+            }
+            if (n < open.size) { add(Line.More(open.size - n)); return@buildList }
+            val room = ((free - height(n) - head) / row).toInt()
+            val done = active.filter { it.checked }.sortedByDescending { it.checkedAtMillis }.take(room.coerceAtLeast(0))
+            if (done.isNotEmpty()) { add(Line.Header("Abgehakt")); for (i in done) add(Line.Item(i)) }
+        }
     }
 
     /** Wann sich ohne jede Änderung etwas am Inhalt ändert: Termin vorbei, Mitternacht oder Abgehaktes abgelaufen */
