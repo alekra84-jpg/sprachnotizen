@@ -19,6 +19,9 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import de.sprachnotizen.app.ble.BleSetup
 import de.sprachnotizen.app.ble.BleTransport
+import de.sprachnotizen.app.display.DisplayService
+import de.sprachnotizen.app.display.MediaLink
+import de.sprachnotizen.app.display.Weather
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -124,6 +127,60 @@ class MainActivity : ComponentActivity() {
             fail = { msg -> runOnUiThread { bleBusy = null; Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } })
     }
 
+    // ---------------- Companion-Display einrichten ----------------
+    private var displayAddress by mutableStateOf<String?>(null)
+    private var displayBusy by mutableStateOf<String?>(null)
+
+    private val displayPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) setupDisplay() else Toast.makeText(this, "Das Display braucht die Bluetooth-Berechtigung", Toast.LENGTH_LONG).show()
+    }
+
+    private val displayChooser = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        val addr = if (res.resultCode == RESULT_OK) BleSetup.addressFromResult(res.data) else null
+        if (addr == null) { displayBusy = null; return@registerForActivityResult }
+        displayBusy = "Code vom Display eingeben …"
+        val app = applicationContext
+        Thread {
+            val err = runCatching {
+                val dev = getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice(addr)
+                // Eine alte Kopplung kennt das Display nicht mehr: erst lösen, sonst fragt Android keinen Code ab
+                if (!BleSetup.unbond(app, addr)) throw java.io.IOException("Bitte „Sprachnotizen Display“ zuerst in den Bluetooth-Einstellungen des Handys entfernen")
+                val until = System.currentTimeMillis() + 5_000
+                while (dev.bondState != android.bluetooth.BluetoothDevice.BOND_NONE && System.currentTimeMillis() < until) Thread.sleep(100)
+                BleTransport.bond(app, dev, BleTransport.DISPLAY, 110_000)
+                BleSetup.rememberDisplay(app, addr)
+                DisplayService.start(app)
+            }.exceptionOrNull()
+            runOnUiThread {
+                displayBusy = null
+                displayAddress = prefs.displayAddress
+                Toast.makeText(this, err?.message ?: "Display gekoppelt", Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    private var mediaAccess by mutableStateOf(false)
+
+    override fun onResume() {
+        super.onResume()
+        mediaAccess = MediaLink.granted(this)   // kann sich in den Android-Einstellungen geändert haben
+    }
+
+    private fun openMediaAccess() {
+        val i = Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, MediaLink.component(this).flattenToString())
+        runCatching { startActivity(i) }.onFailure { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+    }
+
+    private fun setupDisplay() {
+        if (!BleSetup.hasPermission(this)) { displayPermission.launch(Manifest.permission.BLUETOOTH_CONNECT); return }
+        if (!BleSetup.bluetoothOn(this)) { Toast.makeText(this, "Bitte Bluetooth einschalten", Toast.LENGTH_LONG).show(); return }
+        displayBusy = "Suche Display …"
+        BleSetup.associate(this, BleTransport.DISPLAY,
+            launch = { s -> displayChooser.launch(IntentSenderRequest.Builder(s).build()) },
+            fail = { msg -> runOnUiThread { displayBusy = null; Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
@@ -132,6 +189,7 @@ class MainActivity : ComponentActivity() {
         Transcription.resumeIfNeeded(this)                  // nach Neustart/Absturz weiter umwandeln
         ContextCompat.registerReceiver(this, permReceiver, IntentFilter(ACTION_USB_PERMISSION), ContextCompat.RECEIVER_NOT_EXPORTED)
         bleAddress = prefs.bleAddress
+        displayAddress = prefs.displayAddress
         BleSetup.ensureObserving(this)
         Reminders.replanAsync(this)
         if (savedInstanceState == null) handleCalendarIntent(intent)
@@ -499,6 +557,10 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(16.dp))
             }
             BleSection(accent)
+            if (BleSetup.displaySupported(this@MainActivity)) {
+                Spacer(Modifier.height(16.dp))
+                DisplaySection(accent)
+            }
             Spacer(Modifier.height(16.dp))
             VocabularySection(accent)
             Spacer(Modifier.height(16.dp))
@@ -687,6 +749,90 @@ class MainActivity : ComponentActivity() {
             title = { Text("Bluetooth-Abgleich entfernen?") },
             text = { Text("Abgleich geht dann nur noch per USB. Die Kopplung am Rekorder bleibt.", color = DIM) },
             confirmButton = { TextButton(onClick = { confirm = false; BleSetup.forget(this); bleAddress = null }) { Text("Entfernen") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Abbrechen") } }
+        )
+    }
+
+    /** Wetter am Display: aus, bis ein Ort gewählt ist */
+    @Composable
+    private fun WeatherSettings(accent: Color) {
+        var place by remember { mutableStateOf(Weather.Place.parse(prefs.weatherPlace)) }
+        var name by remember { mutableStateOf("") }
+        var found by remember { mutableStateOf<List<Weather.Place>>(emptyList()) }
+        var busy by remember { mutableStateOf(false) }
+        val p = place
+        Text("Wetter", color = Color.White, fontSize = 16.sp)
+        if (p != null) {
+            Text("${p.name}. Geladen wird beim Abgleich mit dem Display, von Open-Meteo (Vorhersage des DWD).", color = DIM, fontSize = 15.sp)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { prefs.weatherPlace = null; place = null }) { Text("Wetter ausschalten", color = accent) }
+            return
+        }
+        Text("Aus. Wenn du einen Ort wählst, lädt die App beim Abgleich mit dem Display die Vorhersage aus dem Internet " +
+            "(Open-Meteo, Daten des DWD). Übertragen wird nur dieser Ort, nicht dein Standort.", color = DIM, fontSize = 15.sp)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(value = name, onValueChange = { name = it; found = emptyList() }, singleLine = true,
+            label = { Text("Ort oder Postleitzahl") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        if (found.isEmpty()) OutlinedButton(enabled = !busy && name.trim().length >= 2, onClick = {
+            busy = true
+            val query = name.trim()
+            Thread {
+                val r = runCatching { Weather.search(query) }
+                runOnUiThread {
+                    busy = false
+                    found = r.getOrDefault(emptyList())
+                    if (found.isEmpty()) Toast.makeText(this, if (r.isFailure) "Keine Verbindung zum Wetterdienst" else "Ort nicht gefunden", Toast.LENGTH_LONG).show()
+                }
+            }.start()
+        }) { Text(if (busy) "Suche …" else "Ort suchen", color = accent) }
+        else for (f in found) TextButton(onClick = {
+            prefs.weatherPlace = f.format()
+            place = Weather.Place.parse(prefs.weatherPlace)
+            found = emptyList()
+            name = ""
+        }) { Text(f.name, color = accent) }
+    }
+
+    /** Companion-Display (ESP32): zeigt Termine und Einkaufskiste */
+    @Composable
+    private fun DisplaySection(accent: Color) {
+        var confirm by remember { mutableStateOf(false) }
+        Section("Display") {
+            if (displayAddress == null) {
+                Text("Zeigt Termine und Einkaufskiste auf dem kleinen Bluetooth-Display. Dort SYNC antippen, bis „Handy koppeln“ " +
+                    "erscheint, dann hier tippen und den Code vom Display eingeben.", color = DIM, fontSize = 15.sp)
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = { setupDisplay() }, enabled = displayBusy == null) {
+                    Text(displayBusy ?: "Display koppeln …", color = accent)
+                }
+            } else {
+                Text("Gekoppelt", color = Color.White, fontSize = 16.sp)
+                val last = prefs.displaySync
+                Text(if (last == 0L) "Noch keine Daten übertragen. Am Display SYNC antippen."
+                    else "Zuletzt übertragen: " + java.text.SimpleDateFormat("dd.MM. HH:mm", java.util.Locale.GERMAN).format(java.util.Date(last)),
+                    color = DIM, fontSize = 15.sp)
+                if (!de.sprachnotizen.app.organizer.Organizer.enabled(prefs)) Text(
+                    "Kalender und Kiste sind auf diesem Handy ausgeschaltet, das Display bekommt nur die Uhrzeit.", color = DIM, fontSize = 15.sp)
+                Spacer(Modifier.height(12.dp))
+                if (mediaAccess) Text("Spotify: Anzeige und Tasten sind freigegeben.", color = DIM, fontSize = 15.sp)
+                else {
+                    Text("Für Spotify verlangt Android den Benachrichtigungszugriff. Die App nutzt ihn nur für Titel, Tasten und " +
+                        "Lautstärke, Benachrichtigungen bekommt sie nicht.", color = DIM, fontSize = 15.sp)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { openMediaAccess() }) { Text("Spotify freigeben …", color = accent) }
+                }
+                Spacer(Modifier.height(16.dp))
+                WeatherSettings(accent)
+                Spacer(Modifier.height(16.dp))
+                OutlinedButton(onClick = { confirm = true }) { Text("Display entfernen …", color = accent) }
+            }
+        }
+        if (confirm) AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Display entfernen?") },
+            text = { Text("Das Display bekommt dann keine Daten mehr. Zum erneuten Koppeln dort die BOOT-Taste 3 Sekunden halten.", color = DIM) },
+            confirmButton = { TextButton(onClick = { confirm = false; BleSetup.forgetDisplay(this); displayAddress = null }) { Text("Entfernen") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Abbrechen") } }
         )
     }

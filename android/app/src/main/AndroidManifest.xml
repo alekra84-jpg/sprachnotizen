@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- Nur für den einmaligen, ausdrücklich angestoßenen Modell-Download (Einstellungen) -->
+    <!-- Nur für den ausdrücklich angestoßenen Modell-Download und das Wetter am Display, wenn dafür ein Ort gewählt ist -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Bluetooth-Abgleich (Phase 6): Verbindung zum eingerichteten Rekorder, Start im Hintergrund,
@@ -56,6 +56,29 @@
             android:name=".sync.SyncService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Companion-Display: Termine und Einkaufskiste, solange es verbunden ist -->
+        <service
+            android:name=".display.DisplayService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <!-- Nur für die Mediensteuerung (Spotify am Display): alle Arten von Benachrichtigungen sind abgewählt -->
+        <service
+            android:name=".display.MediaAccessService"
+            android:exported="true"
+            android:label="@string/media_access_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.default_filter_types"
+                android:value="" />
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="conversations|alerting|ongoing|silent" />
+        </service>
 
         <service
             android:name=".ble.RecorderPresenceService"

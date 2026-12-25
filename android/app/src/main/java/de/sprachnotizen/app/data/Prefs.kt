@@ -41,6 +41,26 @@ class Prefs(context: Context) {
         get() = sp.getString("ble_address", null)
         set(v) = sp.edit().putString("ble_address", v).apply()
 
+    /** Bluetooth-Adresse des Companion-Displays (null = keins eingerichtet) */
+    var displayAddress: String?
+        get() = sp.getString("display_address", null)
+        set(v) = sp.edit().putString("display_address", v).apply()
+
+    /** Wann das Display zuletzt alle Daten bekommen hat (Epoch-Millis) */
+    var displaySync: Long
+        get() = sp.getLong("display_sync", 0)
+        set(v) = sp.edit().putLong("display_sync", v).apply()
+
+    /** Ort für das Wetter am Display (Weather.Place); null = Wetter aus, kein Internet-Zugriff */
+    var weatherPlace: String?
+        get() = sp.getString("weather_place", null)
+        set(v) = sp.edit().putString("weather_place", v).remove("weather").apply()
+
+    /** Zuletzt geladene Vorhersage (JSON) */
+    var weather: String?
+        get() = sp.getString("weather", null)
+        set(v) = sp.edit().putString("weather", v).apply()
+
     /** Eigene Wörter für die Erkennung (Komma-getrennt), z. B. Namen oder Fachbegriffe */
     var vocabulary: String
         get() = sp.getString("vocabulary", "") ?: ""

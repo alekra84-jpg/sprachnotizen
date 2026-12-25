@@ -70,6 +70,16 @@ object OrganizerWidgets {
     private fun placed(ctx: Context) =
         AppWidgetManager.getInstance(ctx)?.getAppWidgetIds(ComponentName(ctx, OrganizerWidgetReceiver::class.java))?.isNotEmpty() == true
 
+    /** Die nächsten [max] Termine, eigene und eingeblendete ohne Doppelte (auch für das Display) */
+    fun events(ctx: Context, max: Int, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): List<WidgetEvent> {
+        val prefs = Prefs(ctx)
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val own = Organizer.get(ctx).calendar.activeEvents()
+        val system = if (!prefs.systemCalendar || !SystemCalendar.canRead(ctx)) emptyList() else SystemEventRules.withoutDuplicates(
+            SystemCalendar.events(ctx, today, today.plusDays(DAYS_AHEAD), prefs.hiddenCalendars), own.filter { it.status != EventStatus.PENDING })
+        return WidgetRules.upcoming(own, system, { EventColors.of(prefs, it) }, now, zone, max)
+    }
+
     /** Lädt den Inhalt und plant die nächste Aktualisierung */
     suspend fun load(context: Context): Data {
         val ctx = context.applicationContext
@@ -78,12 +88,8 @@ object OrganizerWidgets {
         val org = Organizer.get(ctx)
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val own = org.calendar.activeEvents()
         val google = prefs.systemCalendar && SystemCalendar.canRead(ctx)
-        val system = if (!google) emptyList() else SystemEventRules.withoutDuplicates(
-            SystemCalendar.events(ctx, today, today.plusDays(DAYS_AHEAD), prefs.hiddenCalendars), own.filter { it.status != EventStatus.PENDING })
-        val events = WidgetRules.upcoming(own, system, { EventColors.of(prefs, it) }, now, zone)
+        val events = events(ctx, 2, now, zone)
         val items = org.shopping.observeActiveItems().first().filter { !ShoppingRules.isExpired(it, now) }
 
         // Ohne Aufwecken: Solange das Handy schläft, sieht das Widget niemand

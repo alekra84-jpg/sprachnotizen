@@ -2,6 +2,7 @@ package de.sprachnotizen.app.ble
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -42,10 +43,10 @@ object BleSetup {
     fun canUse(ctx: Context) = Prefs(ctx).bleAddress != null && supported(ctx) && hasPermission(ctx) && bluetoothOn(ctx)
 
     /** Startet die Auswahl; [launch] zeigt den System-Dialog (IntentSender), [fail] meldet Fehler. */
-    fun associate(ctx: Context, launch: (IntentSender) -> Unit, fail: (String) -> Unit) {
+    fun associate(ctx: Context, peer: BleTransport.Peer = BleTransport.RECORDER, launch: (IntentSender) -> Unit, fail: (String) -> Unit) {
         val cdm = ctx.getSystemService(CompanionDeviceManager::class.java) ?: return fail("Auf diesem Handy nicht verfügbar")
         val filter = BluetoothLeDeviceFilter.Builder()
-            .setScanFilter(ScanFilter.Builder().setServiceUuid(ParcelUuid(BleTransport.SERVICE)).build())
+            .setScanFilter(ScanFilter.Builder().setServiceUuid(ParcelUuid(peer.service)).build())
             .build()
         val req = AssociationRequest.Builder().addDeviceFilter(filter).setSingleDevice(true).build()
         cdm.associate(req, object : CompanionDeviceManager.Callback() {
@@ -53,7 +54,7 @@ object BleSetup {
             @Deprecated("vor Android 13")
             override fun onDeviceFound(sender: IntentSender) = launch(sender)
             override fun onFailure(error: CharSequence?) =
-                fail("Rekorder nicht gefunden – am Rekorder Taste 1 doppelt drücken und erneut versuchen")
+                fail("${peer.name} nicht gefunden – ${peer.wake} und erneut versuchen")
         }, null)
     }
 
@@ -83,6 +84,7 @@ object BleSetup {
 
     /** Wieder eintragen (z. B. nach App-Update) – ohne Wirkung, wenn schon aktiv. */
     fun ensureObserving(ctx: Context) {
+        if (supported(ctx)) Prefs(ctx).displayAddress?.let { observe(ctx, it, true) }
         val a = Prefs(ctx).bleAddress ?: return
         if (supported(ctx)) observe(ctx, a, true)
         RecorderWatchService.update(ctx)
@@ -90,6 +92,39 @@ object BleSetup {
 
     fun forget(ctx: Context) {
         val a = Prefs(ctx).bleAddress ?: return
+        release(ctx, a)
+        Prefs(ctx).bleAddress = null
+        RecorderWatchService.update(ctx)
+    }
+
+    /** Das Companion-Display braucht den Anwesenheits-Dienst */
+    fun displaySupported(ctx: Context) = Build.VERSION.SDK_INT >= 31 && supported(ctx)
+
+    fun rememberDisplay(ctx: Context, address: String) {
+        Prefs(ctx).displayAddress = address
+        observe(ctx, address, true)
+    }
+
+    fun forgetDisplay(ctx: Context) {
+        val a = Prefs(ctx).displayAddress ?: return
+        unbond(ctx, a)
+        release(ctx, a)
+        Prefs(ctx).displayAddress = null
+    }
+
+    /** Alte Bluetooth-Kopplung lösen (ab Android 16), damit das Display einen neuen Code zeigen kann. true = nichts mehr gekoppelt */
+    @SuppressLint("MissingPermission")
+    fun unbond(ctx: Context, address: String): Boolean {
+        val dev = ctx.getSystemService(BluetoothManager::class.java)?.adapter?.getRemoteDevice(address) ?: return false
+        if (dev.bondState == BluetoothDevice.BOND_NONE) return true
+        if (Build.VERSION.SDK_INT < 36) return false
+        val cdm = ctx.getSystemService(CompanionDeviceManager::class.java) ?: return false
+        return runCatching {
+            cdm.myAssociations.firstOrNull { it.deviceMacAddress?.toString().equals(address, true) }?.let { cdm.removeBond(it.id) } == true
+        }.onFailure { Log.w(TAG, "Kopplung lösen: ${it.message}") }.getOrDefault(false)
+    }
+
+    private fun release(ctx: Context, a: String) {
         observe(ctx, a, false)
         val cdm = ctx.getSystemService(CompanionDeviceManager::class.java)
         runCatching {
@@ -97,8 +132,6 @@ object BleSetup {
                 ?.forEach { cdm.disassociate(it.id) }
             else @Suppress("DEPRECATION") cdm?.disassociate(a)
         }.onFailure { Log.w(TAG, "Zuordnung lösen: ${it.message}") }
-        Prefs(ctx).bleAddress = null
-        RecorderWatchService.update(ctx)
     }
 
     @SuppressLint("MissingPermission")

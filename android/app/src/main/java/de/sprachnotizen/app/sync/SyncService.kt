@@ -86,7 +86,7 @@ class SyncService : Service() {
         var formatErrors = 0
         try {
             t = if (!viaBle) UsbTransport.open(um, usbDev!!)
-            else BleTransport.open(this, bleAddr!!) { s -> update { it.copy(message = s) } }
+            else BleTransport.open(this, bleAddr!!, BleTransport.RECORDER) { s -> update { it.copy(message = s) } }
             val id = SyncIdentity(prefs.deviceId, prefs.secret, profile, "${Build.MANUFACTURER} ${Build.MODEL}")
             val audioDir = File(filesDir, "inbox/$profile")
             val listener = object : SyncListener {

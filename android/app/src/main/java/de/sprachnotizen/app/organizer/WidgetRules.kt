@@ -6,8 +6,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Termin, wie ihn das Widget zeigt; [until] = ab dann ist er vorbei */
-data class WidgetEvent(val title: String, val day: LocalDate, val time: String?, val color: Int, val start: Long, val until: Long)
+/** Termin, wie ihn Widget und Display zeigen; [until] = ab dann ist er vorbei, bei [hasEnd] zugleich das eingetragene Ende */
+data class WidgetEvent(val title: String, val day: LocalDate, val time: String?, val color: Int, val start: Long, val until: Long,
+                       val allDay: Boolean = false, val hasEnd: Boolean = true)
 
 /** Was das Widget zeigt, ohne Android (testbar). */
 object WidgetRules {
@@ -29,12 +30,13 @@ object WidgetRules {
             val first = if (e.category.yearly) EventRules.nextOccurrence(e, today) else e.startDate
             val last = if (e.category.yearly) first else e.endDate
             val start = e.startTimeMillis
-            if (start != null) WidgetEvent(e.title, maxOf(first, today), clock(start), color(e.category), start, e.endTimeMillis ?: endOf(last))
-            else WidgetEvent(e.title, maxOf(first, today), span(first, last), color(e.category), startOf(maxOf(first, today)), endOf(last))
+            if (start != null) WidgetEvent(e.title, maxOf(first, today), clock(start), color(e.category), start, e.endTimeMillis ?: endOf(last),
+                hasEnd = e.endTimeMillis != null)
+            else WidgetEvent(e.title, maxOf(first, today), span(first, last), color(e.category), startOf(maxOf(first, today)), endOf(last), allDay = true)
         }
         val b = system.sortedBy { it.begin }.map { e ->
             val day = maxOf(e.firstDay, today)
-            e.eventId to if (e.allDay) WidgetEvent(e.title, day, span(e.firstDay, e.lastDay), e.color, startOf(day), endOf(e.lastDay))
+            e.eventId to if (e.allDay) WidgetEvent(e.title, day, span(e.firstDay, e.lastDay), e.color, startOf(day), endOf(e.lastDay), allDay = true)
             else WidgetEvent(e.title, day, clock(e.begin), e.color, e.begin, e.end)
         }.filter { it.second.until > now }.distinctBy { it.first }.map { it.second }
         return (a.filter { it.until > now } + b).sortedWith(compareBy({ it.day }, { it.start })).take(max)
